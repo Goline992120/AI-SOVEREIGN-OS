@@ -181,20 +181,34 @@ body {
         content: `// Sovereign Store Controller
 let cart = [];
 
+function showStoreToast(message) {
+  let toast = document.getElementById('store-toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'store-toast';
+    toast.style.cssText = 'position:fixed;bottom:16px;right:16px;max-width:340px;padding:12px 16px;border-radius:12px;background:#0f172a;border:1px solid #22d3ee;color:#e2e8f0;font-size:12px;z-index:9999;white-space:pre-line;box-shadow:0 10px 25px rgba(0,0,0,0.45);';
+    document.body.appendChild(toast);
+  }
+  toast.textContent = message;
+  toast.style.display = 'block';
+  clearTimeout(window.__toastTimer);
+  window.__toastTimer = setTimeout(() => { toast.style.display = 'none'; }, 3200);
+}
+
 function addToCart(name, price) {
   cart.push({ name, price, time: new Date().toLocaleTimeString() });
   document.getElementById('cart-count').innerText = cart.length;
-  alert('Đã thêm ' + name + ' vào giỏ hàng thành công!');
+  showStoreToast('Đã thêm ' + name + ' vào giỏ hàng.');
 }
 
 function openCart() {
   if (cart.length === 0) {
-    alert('Giỏ hàng hiện đang trống!');
+    showStoreToast('Giỏ hàng hiện đang trống.');
     return;
   }
   const total = cart.reduce((acc, item) => acc + item.price, 0);
   const itemsStr = cart.map(i => '- ' + i.name + ' ($' + i.price + ')').join('\\n');
-  alert('GIỎ HÀNG CỦA BẠN:\\n' + itemsStr + '\\n\\nTổng cộng: $' + total);
+  showStoreToast('GIỎ HÀNG CỦA BẠN:\\n' + itemsStr + '\\n\\nTổng cộng: $' + total);
 }`,
         type: 'file',
         language: 'javascript',

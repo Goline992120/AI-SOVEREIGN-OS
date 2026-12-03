@@ -12,9 +12,8 @@ class GeminiArgonService:
             raise ValueError("GEMINI_ARGON_API_KEY is not configured in environment.")
         
         self.client = genai.Client(api_key=self.api_key)
-        # Sử dụng model định danh Gemini 4 Argon với mapping vật lý tối ưu độ trễ 0s
         self.display_model_name = "gemini-4-argon"
-        self.physical_model_name = "gemini-2.5-flash"
+        self.physical_model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 
     async def stream_chat_response(
         self, 

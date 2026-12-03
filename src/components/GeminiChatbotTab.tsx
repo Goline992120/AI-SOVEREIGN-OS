@@ -3,6 +3,8 @@ import { motion, AnimatePresence } from 'motion/react';
 import { ChatMessage } from '../types';
 import { GEMINI_MODELS } from '../data/constants';
 import { CodeBlock } from './CodeBlock';
+import { FormattedAiText } from './FormattedAiText';
+import { FormattedAiText } from './FormattedAiText';
 import {
   MessageSquare,
   Sparkles,
@@ -35,9 +37,9 @@ export const GeminiChatbotTab: React.FC = () => {
       id: 'welcome',
       role: 'model',
       content:
-        'Xin chào! Tôi là Gemini AI Assistant được kích hoạt với mô hình tối thượng Gemini 4 Argon (Quantum Frontier Core) & Hybrid Reasoning. Tôi hỗ trợ bạn giải quyết mọi bài toán phức tạp, phân tích mã nguồn đa thư mục, thiết kế kiến trúc và phản hồi tự hành với độ chính xác cao nhất.',
+        'Xin chào! Tôi là Trợ lý Gemini AI hỗ trợ hỏi đáp kỹ thuật, phân tích mã nguồn đa thư mục, thiết kế kiến trúc phần mềm và xử lý tác vụ lập trình thực tế.',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      modelUsed: 'gemini-4-argon',
+      modelUsed: 'gemini-2.5-flash',
     },
   ]);
   const [inputPrompt, setInputPrompt] = useState('');
@@ -692,15 +694,11 @@ export const GeminiChatbotTab: React.FC = () => {
                               const code = firstLineEnd !== -1 ? part.substring(firstLineEnd + 1) : part;
                               return <CodeBlock key={index} code={code} language={lang || 'python'} />;
                             }
-                            return (
-                              <div key={index} className="whitespace-pre-wrap leading-relaxed">
-                                {part}
-                              </div>
-                            );
+                            return <FormattedAiText key={index} text={part} />;
                           })}
                         </div>
                       ) : (
-                        <div className="whitespace-pre-wrap leading-relaxed">{msg.content}</div>
+                        <FormattedAiText text={msg.content} />
                       )}
 
                       {/* Copy Action button */}

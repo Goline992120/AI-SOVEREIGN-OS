@@ -350,7 +350,8 @@ python -c "print('✓ Sẵn sàng vận hành tác vụ: ${userContextGoal.repla
       setTimeout(() => setExportSuccess(false), 3000);
     } catch (err) {
       console.error('Download project zip failed:', err);
-      alert('Không thể tải file ZIP. Vui lòng thử lại!');
+      setUpdateSuccessMsg('Không thể tải file ZIP. Vui lòng kiểm tra kết nối máy chủ và thử lại.');
+      setTimeout(() => setUpdateSuccessMsg(null), 4000);
     } finally {
       setIsExporting(false);
     }

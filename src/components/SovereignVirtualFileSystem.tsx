@@ -48,7 +48,8 @@ export const SovereignVirtualFileSystem: React.FC<SovereignVirtualFileSystemProp
   const [isCreatingFile, setIsCreatingFile] = useState(false);
   const [newFileName, setNewFileName] = useState('');
   const [targetFolder, setTargetFolder] = useState('/apps');
-  const [copied, setCopied] = useState(false);
+  const [pendingDeletePath, setPendingDeletePath] = useState<string | null>(null);
+  const [vfsNotice, setVfsNotice] = useState<string | null>(null);
   const fileUploadInputRef = useRef<HTMLInputElement>(null);
 
   const loadFiles = async () => {
@@ -109,13 +110,58 @@ export const SovereignVirtualFileSystem: React.FC<SovereignVirtualFileSystemProp
   const handleDeleteFile = async (path: string, e: React.MouseEvent) => {
     e.stopPropagation();
     if (path.includes('root_command.txt')) {
-      alert('⚠️ Không thể xóa file Mệnh lệnh tối cao root_command.txt!');
+      setVfsNotice('Không thể xóa file cấu hình gốc root_command.txt.');
+      setTimeout(() => setVfsNotice(null), 3000);
       return;
     }
-    if (confirm(`Bạn có chắc muốn xóa file ${path}?`)) {
+    if (pendingDeletePath === path) {
       await vfs.deleteFile(path);
+      setPendingDeletePath(null);
       await loadFiles();
+      setVfsNotice(`Đã xóa ${path}`);
+      setTimeout(() => setVfsNotice(null), 2500);
+    } else {
+      setPendingDeletePath(path);
+      setTimeout(() => {
+        setPendingDeletePath((curr) => (curr === path ? null : curr));
+      }, 4000);
     }
+  };
+
+  const handleSaveSelectedFolderToServer = async () => {
+    const activeFolder = selectedFile?.folder || '/apps/banhang';
+    const folderFiles = files.filter((f) => f.folder === activeFolder && f.content.trim().length > 0);
+    if (folderFiles.length === 0) {
+      setVfsNotice(`Thư mục ${activeFolder} chưa có tệp hợp lệ để lưu.`);
+      setTimeout(() => setVfsNotice(null), 3000);
+      return;
+    }
+    try {
+      const cleanName = activeFolder.replace(/^\/+/, '').replace(/\//g, '-') || 'vfs-project';
+      const res = await fetch('/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: cleanName,
+          description: `Lưu từ VFS (${activeFolder})`,
+          sourceTab: 'vfs',
+          files: folderFiles.map((f) => ({
+            path: f.name,
+            content: f.content,
+            language: f.language,
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setVfsNotice(data?.error || 'Lưu lên server thất bại.');
+      } else {
+        setVfsNotice(`Đã lưu ${folderFiles.length} tệp của ${activeFolder} lên máy chủ.`);
+      }
+    } catch (err: any) {
+      setVfsNotice(`Lỗi kết nối server: ${err?.message || err}`);
+    }
+    setTimeout(() => setVfsNotice(null), 3500);
   };
 
   const handleUploadUserFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -181,6 +227,13 @@ export const SovereignVirtualFileSystem: React.FC<SovereignVirtualFileSystemProp
             <Upload className="w-3.5 h-3.5" />
           </button>
           <button
+            onClick={handleSaveSelectedFolderToServer}
+            className="p-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-400/40 cursor-pointer"
+            title="Lưu thư mục đang chọn lên máy chủ để xuất .ZIP"
+          >
+            <Save className="w-3.5 h-3.5" />
+          </button>
+          <button
             onClick={loadFiles}
             className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
             title="Làm mới VFS"
@@ -189,6 +242,11 @@ export const SovereignVirtualFileSystem: React.FC<SovereignVirtualFileSystemProp
           </button>
         </div>
       </div>
+      {vfsNotice && (
+        <div className="px-3 py-1.5 bg-cyan-950/70 border-b border-cyan-500/30 text-[11px] text-cyan-200">
+          {vfsNotice}
+        </div>
+      )}
 
       {/* Create File Modal / Inline Input */}
       {isCreatingFile && (
@@ -290,10 +348,14 @@ export const SovereignVirtualFileSystem: React.FC<SovereignVirtualFileSystemProp
                           {!file.path.includes('root_command.txt') && (
                             <button
                               onClick={(e) => handleDeleteFile(file.path, e)}
-                              className="p-1 text-slate-500 hover:text-red-400 transition"
-                              title="Xóa file"
+                              className={`p-1 transition cursor-pointer ${
+                                pendingDeletePath === file.path
+                                  ? 'text-red-300 bg-red-500/20 rounded px-1.5 text-[9px] font-bold'
+                                  : 'text-slate-500 hover:text-red-400'
+                              }`}
+                              title={pendingDeletePath === file.path ? 'Bấm lần nữa để xác nhận xóa' : 'Xóa file'}
                             >
-                              <Trash2 className="w-3 h-3" />
+                              {pendingDeletePath === file.path ? 'Xóa?' : <Trash2 className="w-3 h-3" />}
                             </button>
                           )}
                         </div>
@@ -311,9 +373,11 @@ export const SovereignVirtualFileSystem: React.FC<SovereignVirtualFileSystemProp
       <div className="p-2 bg-black/80 border-t border-white/10 text-[10px] text-slate-400 flex items-center justify-between">
         <span className="flex items-center space-x-1 text-emerald-400">
           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span>INDEXEDDB VFS ONLINE</span>
+          <span>INDEXEDDB VFS</span>
         </span>
-        <span>{files.length} Files • 52,400 Embeddings</span>
+        <span className="tabular-nums">
+          {files.length} Files · {(files.reduce((sum, f) => sum + (f.sizeBytes || 0), 0) / 1024).toFixed(1)} KB
+        </span>
       </div>
     </div>
   );

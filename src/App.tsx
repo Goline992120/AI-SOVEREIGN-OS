@@ -26,13 +26,46 @@ import { IphoneAssistantWidget } from './components/IphoneAssistantWidget';
 import { VerticalFeatureNavigation } from './components/VerticalFeatureNavigation';
 import { AiGatewayStudio } from './components/AiGatewayStudio';
 import { CommandPalette } from './components/CommandPalette';
+import { SourceCopyFallbackModal } from './components/SourceCopyFallbackModal';
+import {
+  copyTextResilient,
+  ExportFormat,
+  ExportScope,
+  fetchSourceBundleJson,
+  formatBundleAsText,
+  SourceBundlePayload,
+} from './utils/sourceExport';
 import { LayoutGrid, Flame } from 'lucide-react';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabType>('hud_dashboard');
   const [isVerticalNavOpen, setIsVerticalNavOpen] = useState<boolean>(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
-  const [apiStatus, setApiStatus] = useState({ ok: false, checking: true, hasKey: false });
+  const [apiStatus, setApiStatus] = useState<{
+    ok: boolean;
+    checking: boolean;
+    hasKey: boolean;
+    appMode?: 'demo' | 'production';
+    planBadge?: string;
+    planName?: string;
+    requestsUsed?: number;
+    dailyLimit?: number;
+    projectsCount?: number;
+  }>({ ok: false, checking: true, hasKey: false });
+  const [copyAllStatus, setCopyAllStatus] = useState<'idle' | 'loading' | 'copied' | 'error'>('idle');
+  const [copyAllMessage, setCopyAllMessage] = useState<string>('');
+  const [fallbackModal, setFallbackModal] = useState<{
+    isOpen: boolean;
+    payload: SourceBundlePayload | null;
+    format: ExportFormat;
+    scope: ExportScope;
+    reason?: string;
+  }>({
+    isOpen: false,
+    payload: null,
+    format: 'txt',
+    scope: 'all',
+  });
 
   const [playgroundConfig, setPlaygroundConfig] = useState<PlaygroundConfig>({
     task: 'text',
@@ -53,6 +86,12 @@ export default function App() {
         ok: data?.status === 'ok',
         hasKey: Boolean(data?.hasApiKey ?? data?.apiKeyConfigured),
         checking: false,
+        appMode: data?.appMode === 'production' ? 'production' : 'demo',
+        planBadge: data?.plan?.badge || 'STARTER',
+        planName: data?.plan?.name || 'Free / Starter',
+        requestsUsed: data?.usage?.requestsUsed ?? 0,
+        dailyLimit: data?.usage?.dailyLimit ?? 25,
+        projectsCount: data?.projectsCount ?? data?.usage?.projectsSaved ?? 0,
       });
     } catch (err) {
       setApiStatus({ ok: false, hasKey: false, checking: false });
@@ -76,6 +115,59 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, []);
 
+  const handleCopyAllCode = async (
+    scope: ExportScope = 'all',
+    format: ExportFormat = 'txt',
+    forceChunkModal = false
+  ) => {
+    if (copyAllStatus === 'loading') return;
+    setCopyAllStatus('loading');
+    setCopyAllMessage('Đang gom mã nguồn...');
+    try {
+      const payload = await fetchSourceBundleJson(scope);
+      if (forceChunkModal) {
+        setFallbackModal({
+          isOpen: true,
+          payload,
+          format,
+          scope,
+          reason: 'Chế độ sao chép từng phần: bạn có thể sao chép theo ranh giới tệp hoặc tải trọn file.',
+        });
+        setCopyAllStatus('idle');
+        setCopyAllMessage('');
+        return;
+      }
+
+      const fullText = formatBundleAsText(payload, format);
+      const result = await copyTextResilient(fullText);
+      if (result.ok) {
+        setCopyAllStatus('copied');
+        setCopyAllMessage(`Đã chép ${payload.totalSourceFiles} files`);
+        setTimeout(() => {
+          setCopyAllStatus('idle');
+          setCopyAllMessage('');
+        }, 3500);
+      } else {
+        setFallbackModal({
+          isOpen: true,
+          payload,
+          format,
+          scope,
+          reason: result.reason,
+        });
+        setCopyAllStatus('idle');
+        setCopyAllMessage('');
+      }
+    } catch (err: any) {
+      setCopyAllStatus('error');
+      setCopyAllMessage(err?.message || 'Lỗi sao chép mã nguồn');
+      setTimeout(() => {
+        setCopyAllStatus('idle');
+        setCopyAllMessage('');
+      }, 3500);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-[#e0e0e0] font-sans antialiased flex flex-col selection:bg-emerald-500/30 selection:text-emerald-300">
       {/* Top Bar Header */}
@@ -86,6 +178,9 @@ export default function App() {
         onRefreshHealth={checkHealth}
         onOpenVerticalMenu={() => setIsVerticalNavOpen(true)}
         onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+        onCopyAllCode={() => handleCopyAllCode('all', 'txt', false)}
+        copyAllStatus={copyAllStatus}
+        copyAllMessage={copyAllMessage}
       />
 
       {/* Global Command Palette (Cmd+K / Ctrl+K) */}
@@ -96,6 +191,7 @@ export default function App() {
         onSelectTab={setActiveTab}
         onRefreshHealth={checkHealth}
         apiStatus={apiStatus}
+        onCopyAllCode={() => handleCopyAllCode('all', 'txt', false)}
       />
 
       {/* Vertical Feature Navigation Drawer (Optimized for Mobile & Desktop) */}
@@ -109,7 +205,12 @@ export default function App() {
       {/* Main Container */}
       {activeTab === 'hud_dashboard' ? (
         <main className="flex-1 w-full">
-          <SovereignHudDashboard onOpenFullSuite={() => setActiveTab('ultimate_mode')} />
+          <SovereignHudDashboard
+            onOpenFullSuite={() => setActiveTab('ultimate_mode')}
+            onOpenExporter={() => setActiveTab('app_exporter')}
+            apiStatus={apiStatus}
+            onRefreshHealth={checkHealth}
+          />
         </main>
       ) : (
         <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8">
@@ -148,7 +249,12 @@ export default function App() {
             )}
 
             {activeTab === 'app_exporter' && (
-              <AppExportTab />
+              <AppExportTab
+                onCopyAllCode={handleCopyAllCode}
+                copyAllStatus={copyAllStatus}
+                copyAllMessage={copyAllMessage}
+                onPlanOrProjectChange={checkHealth}
+              />
             )}
 
             {activeTab === 'voice_interaction' && (
@@ -206,6 +312,16 @@ export default function App() {
         </AnimatePresence>
       </main>
       )}
+
+      {/* Chunked Copy & Fallback Modal */}
+      <SourceCopyFallbackModal
+        isOpen={fallbackModal.isOpen}
+        onClose={() => setFallbackModal((prev) => ({ ...prev, isOpen: false }))}
+        payload={fallbackModal.payload}
+        format={fallbackModal.format}
+        scope={fallbackModal.scope}
+        fallbackReason={fallbackModal.reason}
+      />
 
       {/* Floating iPhone Assistant Widget */}
       <IphoneAssistantWidget

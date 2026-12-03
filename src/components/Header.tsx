@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { TabType } from '../types';
+import { CLIENT_ENV } from '../config/env';
 import { 
   Terminal, 
   Play, 
@@ -30,13 +31,28 @@ import {
   Search
 } from 'lucide-react';
 
+interface HeaderApiStatus {
+  ok: boolean;
+  checking: boolean;
+  hasKey: boolean;
+  appMode?: 'demo' | 'production';
+  planBadge?: string;
+  requestsUsed?: number;
+  dailyLimit?: number;
+}
+
+const DEFAULT_API_STATUS: HeaderApiStatus = { ok: false, checking: false, hasKey: false };
+
 interface HeaderProps {
   activeTab: TabType;
   setActiveTab: (tab: TabType) => void;
-  apiStatus?: { ok: boolean; checking: boolean; hasKey: boolean };
+  apiStatus?: HeaderApiStatus;
   onRefreshHealth?: () => void;
   onOpenVerticalMenu: () => void;
   onOpenCommandPalette?: () => void;
+  onCopyAllCode?: () => void;
+  copyAllStatus?: 'idle' | 'loading' | 'copied' | 'error';
+  copyAllMessage?: string;
   isSidebarOpen?: boolean;
   onToggleSidebar?: () => void;
 }
@@ -44,10 +60,13 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   activeTab,
   setActiveTab,
-  apiStatus = { ok: false, checking: false, hasKey: false },
+  apiStatus = DEFAULT_API_STATUS,
   onRefreshHealth,
   onOpenVerticalMenu,
   onOpenCommandPalette,
+  onCopyAllCode,
+  copyAllStatus = 'idle',
+  copyAllMessage = '',
   isSidebarOpen,
   onToggleSidebar,
 }) => {
@@ -56,7 +75,7 @@ export const Header: React.FC<HeaderProps> = ({
   const handleCopyDomain = (e: React.MouseEvent) => {
     e.stopPropagation();
     e.preventDefault();
-    navigator.clipboard.writeText('https://sovereig.ai.studio/');
+    navigator.clipboard.writeText(CLIENT_ENV.appDomain);
     setCopiedDomain(true);
     setTimeout(() => setCopiedDomain(false), 2500);
   };
@@ -83,7 +102,7 @@ export const Header: React.FC<HeaderProps> = ({
             {/* GLOBAL COMMAND PALETTE (CMD+K) BUTTON */}
             <button
               onClick={onOpenCommandPalette}
-              className="flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/25 border border-cyan-500/40 hover:border-cyan-300 text-cyan-300 text-xs font-bold transition-all shadow-[0_0_15px_rgba(6,182,212,0.2)] cursor-pointer hover:scale-105 active:scale-95 group"
+              className="flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/25 border border-cyan-500/40 hover:border-cyan-300 text-cyan-300 text-xs font-bold transition-all shadow-[0_0_15px_rgba(6,182,212,0.2)] cursor-pointer hover:scale-105 active:scale-95 group whitespace-nowrap shrink-0"
               title="Mở Bảng Lệnh Toàn Cầu (Nhấn Cmd+K hoặc Ctrl+K)"
             >
               <Command className="w-3.5 h-3.5 text-cyan-400 group-hover:rotate-12 transition-transform" />
@@ -92,6 +111,38 @@ export const Header: React.FC<HeaderProps> = ({
                 ⌘K
               </kbd>
             </button>
+
+            {/* GLOBAL 1-CLICK COPY ALL CODE BUTTON */}
+            {onCopyAllCode && (
+              <button
+                type="button"
+                onClick={onCopyAllCode}
+                disabled={copyAllStatus === 'loading'}
+                className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 border ${
+                  copyAllStatus === 'copied'
+                    ? 'bg-emerald-500 text-black border-emerald-300'
+                    : copyAllStatus === 'error'
+                      ? 'bg-red-500/20 text-red-200 border-red-400/50'
+                      : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border-emerald-400/50'
+                } disabled:opacity-60`}
+                title="Sao chép toàn bộ mã nguồn dự án vào Clipboard (tự động chia phần nếu vượt giới hạn trình duyệt)"
+              >
+                {copyAllStatus === 'copied' ? (
+                  <Check className="w-3.5 h-3.5 text-black shrink-0" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span className="tabular-nums">
+                  {copyAllStatus === 'loading'
+                    ? 'Đang gom...'
+                    : copyAllStatus === 'copied'
+                      ? copyAllMessage || 'Đã chép'
+                      : copyAllStatus === 'error'
+                        ? 'Lỗi chép'
+                        : 'Sao Chép Code'}
+                </span>
+              </button>
+            )}
 
             <img
               src="/au-logo.png"
@@ -126,13 +177,13 @@ export const Header: React.FC<HeaderProps> = ({
                     <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400"></span>
                   </span>
                   <a
-                    href="https://sovereig.ai.studio/"
+                    href={CLIENT_ENV.appDomain}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-[10px] text-emerald-300 font-mono font-bold hover:text-white transition-colors flex items-center space-x-0.5"
-                    title="Mở tên miền chính thức: https://sovereig.ai.studio/"
+                    title={`Mở tên miền chính thức: ${CLIENT_ENV.appDomain}`}
                   >
-                    <span>sovereig.ai.studio</span>
+                    <span>{CLIENT_ENV.appDomain.replace(/^https?:\/\//, '').replace(/\/+$/, '')}</span>
                     <ExternalLink className="w-2.5 h-2.5 opacity-70 group-hover:opacity-100" />
                   </a>
                   <button
@@ -149,13 +200,29 @@ export const Header: React.FC<HeaderProps> = ({
                   </button>
                 </div>
 
-                <span className="text-[10px] px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 font-mono border border-amber-400/80 font-black shadow-[0_0_12px_rgba(245,158,11,0.5)] hidden sm:inline-block animate-pulse">
-                  ⚛️ 4 ARGON
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('app_exporter')}
+                  className={`text-[10px] px-2 py-0.5 rounded-md font-mono border font-bold hidden sm:inline-flex items-center space-x-1 cursor-pointer transition-colors ${
+                    apiStatus.appMode === 'production'
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/70'
+                      : 'bg-amber-500/20 text-amber-300 border-amber-400/70'
+                  }`}
+                  title="Xem gói sử dụng, hạn mức thực tế và chế độ vận hành"
+                >
+                  <span>{apiStatus.appMode === 'production' ? 'LIVE PROD' : 'DEMO MODE'}</span>
+                </button>
 
-                <span className="text-[10px] px-2 py-0.5 rounded-md bg-yellow-400/20 text-yellow-300 font-mono border border-yellow-400/80 font-black shadow-[0_0_12px_rgba(250,204,21,0.5)] hidden md:inline-block">
-                  TIER $500K
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('app_exporter')}
+                  className="text-[10px] px-2 py-0.5 rounded-md bg-yellow-400/15 hover:bg-yellow-400/25 text-yellow-300 font-mono border border-yellow-400/60 font-bold hidden md:inline-flex items-center space-x-1 cursor-pointer tabular-nums"
+                  title="Bấm để quản lý gói sử dụng và hạn mức"
+                >
+                  <span>
+                    {apiStatus.planBadge || 'STARTER'} · {apiStatus.requestsUsed ?? 0}/{apiStatus.dailyLimit ?? 25}
+                  </span>
+                </button>
               </div>
               <p className="text-[10px] text-white/60 font-mono hidden lg:block">
                 Aureon Prime OS • Môi Trường Siêu Trí Tuệ AI 0s Response &amp; Bản Phối Lại

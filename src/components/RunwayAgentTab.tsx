@@ -60,6 +60,8 @@ import {
   RunwayDirectorChatMessage,
 } from '../types';
 import { CodeBlock } from './CodeBlock';
+import { FormattedAiText } from './FormattedAiText';
+import { FormattedAiText } from './FormattedAiText';
 
 export const RunwayAgentTab: React.FC = () => {
   const [activeSubTab, setActiveSubTab] = useState<
@@ -290,10 +292,9 @@ export const RunwayAgentTab: React.FC = () => {
     }
   };
 
-  // Clear all Runway video tasks
+  // Clear all Runway video tasks (two-step inline confirmation handled or direct action)
   const handleClearAllTasks = async () => {
     if (tasks.length === 0) return;
-    if (!window.confirm('Bạn có chắc chắn muốn xóa toàn bộ danh sách video đã tạo không?')) return;
     try {
       const res = await fetch('/api/runway/tasks', { method: 'DELETE' });
       const data = await res.json();
@@ -444,10 +445,15 @@ export const RunwayAgentTab: React.FC = () => {
     } catch (err: any) {
       if (err.name !== 'AbortError') {
         console.warn('Share error fallback:', err);
-        // Fallback direct download link
+        // Fallback direct download link via anchor element
         const directDownloadUrl = `/api/runway/stream-video?url=${encodeURIComponent(task.videoUrl)}&download=true&filename=Runway_${task.id}.mp4`;
-        window.open(directDownloadUrl, '_blank');
-        setSaveNotice('Đã mở luồng video tải trực tiếp cho iPhone.');
+        const link = document.createElement('a');
+        link.href = directDownloadUrl;
+        link.download = `Runway_${task.id}.mp4`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setSaveNotice('Đã khởi tạo luồng tải video trực tiếp.');
       }
     } finally {
       setIsSavingIPhone(false);
@@ -1094,7 +1100,7 @@ main().catch(console.error);
                         <span>{msg.timestamp}</span>
                       </div>
 
-                      <p className="whitespace-pre-wrap">{msg.content}</p>
+                      <FormattedAiText text={msg.content} />
 
                       {/* Cinematic Director Analysis Breakdown */}
                       {msg.cinematicAnalysis && (
@@ -1428,11 +1434,9 @@ main().catch(console.error);
 
               <button
                 onClick={() => {
-                  if (window.confirm('Bạn có muốn xóa toàn bộ các phân cảnh trong bảng video này không?')) {
-                    setVideoBoardShots([]);
-                    setSaveNotice('🗑️ Đã xóa toàn bộ phân cảnh trong Bảng Video.');
-                    setTimeout(() => setSaveNotice(null), 3000);
-                  }
+                  setVideoBoardShots([]);
+                  setSaveNotice('🗑️ Đã xóa toàn bộ phân cảnh trong Bảng Video.');
+                  setTimeout(() => setSaveNotice(null), 3000);
                 }}
                 className="p-2 rounded-xl bg-white/5 hover:bg-red-500/20 text-white/60 hover:text-red-300 border border-white/10 hover:border-red-500/30 transition-all cursor-pointer"
                 title="Xóa toàn bộ phân cảnh trong bảng video"

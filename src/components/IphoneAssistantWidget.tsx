@@ -207,7 +207,7 @@ export const IphoneAssistantWidget: React.FC<IphoneAssistantWidgetProps> = ({
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
-      alert('Trình duyệt của bạn chưa hỗ trợ Micro nhận diện giọng nói tiếng Việt. Vui lòng gõ câu lệnh vào ô chat.');
+      setAssistantReply('Trình duyệt của bạn chưa hỗ trợ Micro nhận diện giọng nói tiếng Việt. Vui lòng gõ câu lệnh vào ô chat.');
       return;
     }
 

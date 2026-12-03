@@ -29,6 +29,8 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import { MODEL_PRICING, estimateCost } from '../data/gatewayModels';
+import { FormattedAiText } from './FormattedAiText';
+import { FormattedAiText } from './FormattedAiText';
 
 export interface ChatMessage {
   id: string;
@@ -81,18 +83,16 @@ export const AiGatewayStudio: React.FC = () => {
     {
       id: 'msg-welcome',
       role: 'assistant',
-      content: `### 🌐 Multi-Model AI Gateway v2026.9 (Sẵn Sàng Chạy Thật 100%)
-Chào mừng bạn đến với AI Gateway thông minh tích hợp Camera Live, Micro giọng nói và 4 siêu mô hình hàng đầu:
-- ⚡ **Gemini 3.8 Flash (Skimaki)**: Siêu tốc độ, xử lý tức thì từ Google DeepMind.
-- 🆓 **DeepSeek V4 305B Multimodal**: Nhận diện & phân tích hình ảnh, camera trực tiếp.
-- 🎨 **Claude Fable 5.1**: Sáng tác văn học, nội dung sáng tạo trau chuốt.
-- 🧠 **Claude Mythos 5.1**: #1 Benchmark lập trình, tư duy giải thuật & logic sâu.
-- 🛡️ **OpenAI Astra**: Siêu mô hình Frontier kèm chốt chặn an toàn Guardrails.
+      content: `### Multi-Model AI Gateway Studio
+Chào mừng bạn đến với cổng điều phối đa mô hình tích hợp Camera, Micro giọng nói và Server Proxy:
+- **Gemini 2.5 Flash / 3.8 Flash**: Tốc độ phản hồi nhanh, hỗ trợ đa phương thức.
+- **DeepSeek R1 / V4**: Suy luận logic, phân tích dữ liệu và hình ảnh.
+- **Claude Sonnet / Opus**: Hỗ trợ kiến trúc phần mềm và biên tập nội dung.
+- **GPT / Astra**: Xử lý tác vụ tổng hợp và kiểm soát an toàn đầu ra.
 
-🎤 **Micro giọng nói**: Bấm nút Micro để nói tiếng Việt trực tiếp.
-📷 **Camera Live & Thư viện ảnh**: Bấm nút Camera để chụp ảnh trực tiếp từ webcam hoặc chọn từ thư viện ảnh phân tích ngay!`,
-      model: 'gemini-3.8-flash',
-      provider: 'Google DeepMind',
+Nhấn nút **Micro** để đặt câu hỏi bằng giọng nói hoặc nút **Camera** để phân tích hình ảnh trực tiếp.`,
+      model: 'gemini-2.5-flash',
+      provider: 'Google AI Proxy',
       taskType: 'auto',
       timestamp: new Date().toLocaleTimeString(),
     },
@@ -681,7 +681,9 @@ Chào mừng bạn đến với AI Gateway thông minh tích hợp Camera Live, 
                         <img src={msg.image} alt="Uploaded" className="w-full h-auto object-cover" />
                       </div>
                     )}
-                    <div className="whitespace-pre-wrap font-sans">{msg.content}</div>
+                    <div className="font-sans">
+                      <FormattedAiText text={msg.content} />
+                    </div>
                   </div>
                 </div>
               );
@@ -693,16 +695,16 @@ Chào mừng bạn đến với AI Gateway thông minh tích hợp Camera Live, 
                 <div className="flex items-center space-x-2 mb-1 px-1">
                   <span className="text-[11px] font-mono text-amber-400 flex items-center space-x-1">
                     <RefreshCw className="w-3 h-3 animate-spin" />
-                    <span>Đang định tuyến & truyền dòng dữ liệu...</span>
+                    <span>Đang định tuyến &amp; xử lý phản hồi...</span>
                   </span>
                 </div>
                 <div className="max-w-[85%] rounded-2xl rounded-tl-none p-3.5 bg-slate-900/90 border border-amber-400/40 text-slate-200 text-sm leading-relaxed">
                   {streamingText ? (
-                    <div className="whitespace-pre-wrap">{streamingText}</div>
+                    <FormattedAiText text={streamingText} />
                   ) : (
                     <div className="flex items-center space-x-2 text-slate-400 font-mono text-xs">
                       <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-                      <span>Đang kết nối tới mô hình tối ưu ({taskType.toUpperCase()})...</span>
+                      <span>Đang kết nối tới mô hình ({taskType.toUpperCase()})...</span>
                     </div>
                   )}
                 </div>

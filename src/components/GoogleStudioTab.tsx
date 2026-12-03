@@ -36,6 +36,8 @@ import {
   Download,
   Share2,
 } from 'lucide-react';
+import { FormattedAiText } from './FormattedAiText';
+import { FormattedAiText } from './FormattedAiText';
 
 export interface StudioModel {
   id: string;
@@ -866,7 +868,9 @@ curl "https://generativelanguage.googleapis.com/v1beta/models/${selectedModel}:g
                         </div>
                       )}
 
-                      <div className="whitespace-pre-wrap font-sans">{msg.content}</div>
+                      <div className="font-sans">
+                        <FormattedAiText text={msg.content} />
+                      </div>
 
                       {/* Grounding Search Citations */}
                       {msg.groundingMetadata?.groundingChunks && msg.groundingMetadata.groundingChunks.length > 0 && (

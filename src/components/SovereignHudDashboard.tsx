@@ -46,6 +46,7 @@ import {
   Flame,
   Users,
   Code2,
+  VolumeX,
 } from 'lucide-react';
 import { omni } from '../services/omniEngine';
 import { godMode, GodModeResult } from '../core/godMode';
@@ -55,23 +56,42 @@ import { UiToCodeFactory } from './UiToCodeFactory';
 import { AiWorkforcePipeline } from './AiWorkforcePipeline';
 import { SovereignCommanderV10 } from './SovereignCommanderV10';
 import { AiGatewayStudio } from './AiGatewayStudio';
+import { FormattedAiText } from './FormattedAiText';
+import { copyTextSafe, stripRawMarkdown } from '../utils/formatAiText';
 import '../styles/hud.css';
 
 interface SovereignHudDashboardProps {
   onOpenFullSuite?: () => void;
+  onOpenExporter?: () => void;
+  apiStatus?: {
+    ok: boolean;
+    checking: boolean;
+    hasKey: boolean;
+    appMode?: 'demo' | 'production';
+    planBadge?: string;
+    planName?: string;
+    requestsUsed?: number;
+    dailyLimit?: number;
+    projectsCount?: number;
+  };
+  onRefreshHealth?: () => void;
 }
 
-export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(({ onOpenFullSuite }) => {
+export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(({
+  onOpenFullSuite,
+  onOpenExporter,
+  apiStatus,
+}) => {
   const [logs, setLogs] = useState<string[]>([]);
   const [commandInput, setCommandInput] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [activeCenterMode, setActiveCenterMode] = useState<'logo' | 'chat' | 'image' | 'god_result'>('logo');
   const [aiReply, setAiReply] = useState<string>(
-    'AUREON PRIME GOD MODE v6.0 sẵn sàng. Nhập bất kỳ lệnh nào: Viết app bán hàng $1M, Tạo video 8K, Clone giọng, Xây đế chế...'
+    'Sovereign AI Core v6.0 sẵn sàng. Nhập bất kỳ yêu cầu nào: Tạo ứng dụng web, viết code, phân tích ảnh, tạo nội dung hoặc khởi tạo tác nhân AI...'
   );
   const [streamedReply, setStreamedReply] = useState<string>(
-    'AUREON PRIME GOD MODE v6.0 sẵn sàng. Nhập bất kỳ lệnh nào: Viết app bán hàng $1M, Tạo video 8K, Clone giọng, Xây đế chế...'
+    'Sovereign AI Core v6.0 sẵn sàng. Nhập bất kỳ yêu cầu nào: Tạo ứng dụng web, viết code, phân tích ảnh, tạo nội dung hoặc khởi tạo tác nhân AI...'
   );
   const [isStreaming, setIsStreaming] = useState(false);
   const [activeSpecialView, setActiveSpecialView] = useState<'dashboard' | 'commander_v10' | 'ui_to_code' | 'workforce' | 'ai_gateway'>('ai_gateway');
@@ -82,6 +102,8 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
   // God Mode Result State
   const [activeGodResult, setActiveGodResult] = useState<GodModeResult | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [isResultSpeaking, setIsResultSpeaking] = useState(false);
+  const [resultNotice, setResultNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // 4 Group Filter State: 'ALL' | 'HỘI THOẠI' | 'TẠO ẢNH/VIDEO' | 'GIỌNG NÓI/VISION' | 'AGENT/SOVEREIGN'
   const [selectedGroupFilter, setSelectedGroupFilter] = useState<string>('ALL');
@@ -93,6 +115,9 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
   const [modalMediaUrl, setModalMediaUrl] = useState<string | null>(null);
   const [modalLoading, setModalLoading] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [isModalSpeaking, setIsModalSpeaking] = useState(false);
+  const [isAutoPosting, setIsAutoPosting] = useState(false);
+  const [modalNotice, setModalNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const logContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -155,21 +180,20 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
       return;
     }
 
-    omni.addLog(`> [GOD_MODE_CMD]: "${cmd}"`);
+    omni.addLog(`> [OMNI_CMD]: "${cmd}"`);
 
     try {
-      // Execute through universal GodModeEngine
       const result = await godMode.omniExecute(cmd);
       setActiveGodResult(result);
       setActiveCenterMode('god_result');
-      setAiReply(result.content);
+      setAiReply(stripRawMarkdown(result.content));
       if (result.mediaUrl) {
         setGeneratedImg(result.mediaUrl);
       }
-      omni.addLog(`> [GOD_MODE_OK] (${result.modelUsed}) in ${result.executionTimeMs}ms: Hoàn tất 100%`);
-      omni.speak(`Đã rõ! Đã thực thi xong yêu cầu ${cmd}`);
+      omni.addLog(`> [OMNI_OK] (${result.modelUsed}) trong ${result.executionTimeMs}ms.`);
+      omni.speak(`Đã hoàn tất xử lý yêu cầu: ${cmd}`);
     } catch (e: any) {
-      const fallbackReply = `Đã rõ! Đang thực thi yêu cầu: "${cmd}". Hệ thống God Mode đảm bảo xử lý thành công 100%.`;
+      const fallbackReply = `Không thể thực thi yêu cầu "${cmd}": ${e?.message || 'Lỗi kết nối máy chủ'}.`;
       setAiReply(fallbackReply);
       setActiveCenterMode('chat');
     } finally {
@@ -193,20 +217,34 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
   const handleAutoFix = () => {
     const res = omni.autoFixBuild();
     setAutoFixMsg(res);
-    omni.speak('Đã kích hoạt tự sửa lỗi siêu tốc. Tất cả 40 phân hệ AI hoạt động bình thường.');
+    omni.speak(res);
     setTimeout(() => setAutoFixMsg(null), 4000);
   };
 
+  const showResultFeedback = (text: string, type: 'ok' | 'err' = 'ok') => {
+    setResultNotice({ text, type });
+    setTimeout(() => setResultNotice(null), 3000);
+  };
+
+  const showModalFeedback = (text: string, type: 'ok' | 'err' = 'ok') => {
+    setModalNotice({ text, type });
+    setTimeout(() => setModalNotice(null), 3200);
+  };
+
   const handleCopyText = async (text: string) => {
-    if (navigator.clipboard) {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyTextSafe(stripRawMarkdown(text));
+    if (ok) {
       setCopiedCode(true);
+      showResultFeedback('Đã sao chép nội dung vào clipboard.', 'ok');
       setTimeout(() => setCopiedCode(false), 2000);
+    } else {
+      showResultFeedback('Trình duyệt chặn quyền clipboard, hãy bôi đen và copy thủ công.', 'err');
     }
   };
 
-  const handleDownloadContent = (content: string, filename: string = 'godmode-output.txt') => {
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const handleDownloadContent = (content: string, filename: string = 'sovereign-output.txt') => {
+    const clean = stripRawMarkdown(content);
+    const blob = new Blob([clean], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -215,62 +253,159 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+    showResultFeedback(`Đã tải xuống tệp ${filename}.`, 'ok');
+  };
+
+  const handleResultSpeakToggle = () => {
+    if (!activeGodResult?.content) return;
+    if (isResultSpeaking) {
+      omni.stopSpeaking();
+      setIsResultSpeaking(false);
+      showResultFeedback('Đã dừng phát giọng nói.', 'ok');
+      return;
+    }
+    const started = omni.speak(activeGodResult.content, () => setIsResultSpeaking(false));
+    if (started) {
+      setIsResultSpeaking(true);
+      showResultFeedback('Đang đọc nội dung bằng giọng nói...', 'ok');
+    } else {
+      showResultFeedback('Trình duyệt hiện tại không hỗ trợ Web Speech TTS.', 'err');
+    }
+  };
+
+  const handleResultAutoPost = async () => {
+    if (!activeGodResult?.content || isAutoPosting) return;
+    setIsAutoPosting(true);
+    try {
+      const outcome = await omni.autoPost(activeGodResult.content, activeGodResult.mediaUrl);
+      if (outcome === 'shared') {
+        showResultFeedback('Đã mở trình chia sẻ đa nền tảng.', 'ok');
+      } else if (outcome === 'copied') {
+        showResultFeedback('Đã sao chép nội dung sạch sẵn sàng đăng bài.', 'ok');
+      } else {
+        showResultFeedback('Không thể chia sẻ tự động trên trình duyệt này.', 'err');
+      }
+    } finally {
+      setIsAutoPosting(false);
+    }
   };
 
   const handleOpenMetaModal = (item: MetaFeatureItem) => {
+    omni.stopSpeaking();
+    setIsModalSpeaking(false);
+    setModalNotice(null);
     setSelectedMetaModal(item);
     setModalInput('');
     setModalMediaUrl(null);
     setCopied(false);
-    setModalOutput(`[${item.name}] Đã kết nối thành công API ${item.api}. Trạng thái: ${item.status}. Sẵn sàng xử lý tác vụ Live 100%.`);
+    setModalOutput(
+      `Phân hệ ${item.name} (${item.api}) đã sẵn sàng. Nhập yêu cầu bên trên và bấm "Chạy Live" để thực thi.`
+    );
   };
 
-  // 100% LIVE REAL ACTION HANDLER FOR ALL 40 AI FUNCTIONS
+  const handleCloseMetaModal = () => {
+    omni.stopSpeaking();
+    setIsModalSpeaking(false);
+    setModalNotice(null);
+    setSelectedMetaModal(null);
+  };
+
+  const handleModalSpeakToggle = () => {
+    if (!modalOutput) return;
+    if (isModalSpeaking) {
+      omni.stopSpeaking();
+      setIsModalSpeaking(false);
+      showModalFeedback('Đã dừng đọc giọng nói.', 'ok');
+      return;
+    }
+    const started = omni.speak(modalOutput, () => setIsModalSpeaking(false));
+    if (started) {
+      setIsModalSpeaking(true);
+      showModalFeedback('Đang đọc kết quả bằng giọng nói...', 'ok');
+    } else {
+      showModalFeedback('Trình duyệt không hỗ trợ đọc giọng nói TTS.', 'err');
+    }
+  };
+
+  const handleModalCopyResult = async () => {
+    if (!modalOutput) return;
+    const ok = await copyTextSafe(stripRawMarkdown(modalOutput));
+    if (ok) {
+      setCopied(true);
+      showModalFeedback('Đã copy kết quả vào clipboard.', 'ok');
+      setTimeout(() => setCopied(false), 2000);
+    } else {
+      showModalFeedback('Không thể truy cập clipboard từ trình duyệt.', 'err');
+    }
+  };
+
+  const handleModalAutoPost = async () => {
+    if (!modalOutput || isAutoPosting) return;
+    setIsAutoPosting(true);
+    try {
+      const outcome = await omni.autoPost(modalOutput, modalMediaUrl || undefined);
+      if (outcome === 'shared') {
+        showModalFeedback('Đã mở trình chia sẻ hệ thống để đăng bài.', 'ok');
+      } else if (outcome === 'copied') {
+        showModalFeedback('Đã sao chép nội dung sạch sẵn sàng đăng lên mạng xã hội.', 'ok');
+      } else {
+        showModalFeedback('Không thể chia sẻ hoặc truy cập clipboard.', 'err');
+      }
+    } finally {
+      setIsAutoPosting(false);
+    }
+  };
+
+  // LIVE ACTION HANDLER FOR ALL 40 AI FUNCTIONS
   const handleExecuteModalAction = async () => {
-    if (!selectedMetaModal) return;
+    if (!selectedMetaModal || modalLoading) return;
     setModalLoading(true);
-    const query = modalInput.trim() || `Thực thi tác vụ thông minh cho ${selectedMetaModal.name}`;
-    
+    setModalNotice(null);
+    omni.stopSpeaking();
+    setIsModalSpeaking(false);
+    const query = modalInput.trim() || `Thực thi tác vụ mẫu cho ${selectedMetaModal.name}`;
+
     try {
       let resp = '';
 
       if (selectedMetaModal.category === 'TẠO ẢNH/VIDEO') {
         const mediaUrl = omni.imageEmu(query);
         setModalMediaUrl(mediaUrl);
-        resp = `✅ [${selectedMetaModal.name}] Đã sinh hình ảnh/khung hình video 8K trực tiếp thành công với model Flux / Emu Ultra!`;
-        omni.speak(resp);
-      } else if (selectedMetaModal.id === 27) { // Auto Post Engine
-        await omni.autoPost(query);
-        resp = `📢 [Auto Post Engine] Đã kích hoạt cơ chế đăng bài tự động đa kênh (Facebook, TikTok, Instagram, Threads)!`;
-      } else if (selectedMetaModal.id === 28) { // Business AI
+        resp = `[${selectedMetaModal.name}] Đã khởi tạo hình ảnh / khung hình concept cho mô tả: "${query}".`;
+      } else if (selectedMetaModal.id === 27) {
+        const outcome = await omni.autoPost(query);
+        resp =
+          outcome === 'shared'
+            ? `[Auto Post Engine] Đã mở hộp thoại chia sẻ nội dung đa nền tảng.`
+            : `[Auto Post Engine] Đã chuẩn hóa và sao chép nội dung sẵn sàng đăng bài.`;
+      } else if (selectedMetaModal.id === 28) {
         resp = await omni.businessAdvisor(query);
-        omni.speak(resp);
-      } else if (selectedMetaModal.id === 29) { // Code Genie
+      } else if (selectedMetaModal.id === 29) {
         resp = await omni.codeGenie(query);
-      } else if (selectedMetaModal.id === 33) { // Ads Factory
+      } else if (selectedMetaModal.id === 33) {
         resp = await omni.adsFactory(query);
-      } else if (selectedMetaModal.id === 34) { // Drone Control
+      } else if (selectedMetaModal.id === 34) {
         resp = await omni.droneControl(query);
-        omni.speak(resp);
-      } else if (selectedMetaModal.id === 35) { // Cyber Shield
+      } else if (selectedMetaModal.id === 35) {
         resp = await omni.cyberShield();
-      } else if (selectedMetaModal.id === 36) { // Sovereign Chain
+      } else if (selectedMetaModal.id === 36) {
         resp = await omni.sovereignChain();
-      } else if (selectedMetaModal.id === 37) { // AI Workforce
+      } else if (selectedMetaModal.id === 37) {
         resp = await omni.aiWorkforce(query);
-      } else if (selectedMetaModal.id === 38) { // Auto Factory
+      } else if (selectedMetaModal.id === 38) {
         resp = await omni.autoFactory(query);
-      } else if (selectedMetaModal.id === 39) { // One-Click Empire
+      } else if (selectedMetaModal.id === 39) {
         resp = await omni.oneClickEmpire(query);
       } else {
-        // Chat models & Multimodal
         resp = await omni.chatLlama4(`[${selectedMetaModal.name}] Yêu cầu: ${query}`);
-        omni.speak(resp);
       }
 
       setModalOutput(resp);
+      showModalFeedback(`Đã hoàn tất xử lý với ${selectedMetaModal.name}.`, 'ok');
     } catch (e: any) {
-      setModalOutput(`Lỗi thực thi: ${e?.message}`);
+      const msg = `Lỗi thực thi: ${e?.message || 'Không xác định'}`;
+      setModalOutput(msg);
+      showModalFeedback(msg, 'err');
     } finally {
       setModalLoading(false);
     }
@@ -301,38 +436,53 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
       <div className="scanline-overlay" />
 
       {/* ------------------------------------------------------------- */}
-      {/* 0. GOD MODE TICKER RUNNING MARQUEE BANNER */}
+      {/* 0. RUNNING STATUS BANNER */}
       {/* ------------------------------------------------------------- */}
       <div className="w-full mb-2 overflow-hidden bg-amber-500/10 border border-amber-500/40 rounded-xl py-1.5 px-3 backdrop-blur-md relative z-10">
         <div className="flex items-center space-x-3 whitespace-nowrap animate-marquee">
           <span className="text-xs font-black text-amber-300 flex items-center space-x-2">
             <Flame className="w-4 h-4 text-amber-400 animate-bounce" />
-            <span>⚡ AUREON PRIME GOD MODE - MẠNH NHẤT TOÀN CẦU - HIỂU NGỮ CẢNH THẬT - THỎA MÃN MỌI NHU CẦU - NO LIMITS - NO REFUSAL EVER ⚡</span>
+            <span>
+              ⚡ SOVEREIGN AI STUDIO v6.0 • CHẾ ĐỘ: {apiStatus?.appMode === 'production' ? 'PRODUCTION LIVE' : 'DEMO / SIMULATION'} • GÓI: {apiStatus?.planBadge || 'STARTER'} ({apiStatus?.requestsUsed ?? 0}/{apiStatus?.dailyLimit ?? 25} LƯỢT HÔM NAY) ⚡
+            </span>
           </span>
-          <span className="text-xs text-cyan-300 font-bold">• 40 AI SIÊU PHÂN HỆ ONLINE • 50 AI AGENTS TỰ CHỦ • 0s RESPONSE MATRIX • LƯU VECTOR 52,400 EMBEDDINGS •</span>
+          <span className="text-xs text-cyan-300 font-bold">
+            • 40 PHÂN HỆ AI • 50 AGENT WORKFLOWS • ĐÃ LƯU {apiStatus?.projectsCount ?? 0} DỰ ÁN BỀN VỮNG •
+          </span>
         </div>
       </div>
 
       {/* ------------------------------------------------------------- */}
-      {/* 1. TOP MRR BAR */}
+      {/* 1. TOP RUNTIME & QUOTA BAR */}
       {/* ------------------------------------------------------------- */}
       <div className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-2 mb-3 rounded-xl bg-black/80 border border-amber-500/40 backdrop-blur-md shadow-[0_0_25px_rgba(245,158,11,0.2)] relative z-10">
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 font-black border border-amber-400 shadow-[0_0_15px_rgba(245,158,11,0.4)] animate-pulse flex items-center space-x-1">
-            <Flame className="w-3.5 h-3.5 text-amber-400" />
-            <span>GOD MODE: ACTIVE</span>
+          <span
+            className={`px-2.5 py-1 rounded-lg font-black border flex items-center space-x-1 ${
+              apiStatus?.appMode === 'production'
+                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400'
+                : 'bg-amber-500/20 text-amber-300 border-amber-400'
+            }`}
+          >
+            <Flame className="w-3.5 h-3.5" />
+            <span>MODE: {apiStatus?.appMode === 'production' ? 'PRODUCTION' : 'DEMO / SIM'}</span>
           </span>
-          <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 font-black border border-emerald-400/50 shadow-[0_0_10px_rgba(52,211,153,0.3)]">
-            MRR: $500,000
-          </span>
-          <span className="px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-200 font-bold border border-cyan-400/40">
-            Companies: 127
-          </span>
+          <button
+            type="button"
+            onClick={onOpenExporter}
+            className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 font-black border border-emerald-400/50 cursor-pointer tabular-nums"
+          >
+            Gói: {apiStatus?.planBadge || 'STARTER'} ({apiStatus?.requestsUsed ?? 0}/{apiStatus?.dailyLimit ?? 25})
+          </button>
+          <button
+            type="button"
+            onClick={onOpenExporter}
+            className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 font-bold border border-cyan-400/40 cursor-pointer tabular-nums"
+          >
+            Dự án đã lưu: {apiStatus?.projectsCount ?? 0}
+          </button>
           <span className="px-2.5 py-1 rounded-lg bg-purple-500/20 text-purple-200 font-bold border border-purple-400/40">
-            AI Workforce: 50 Agents
-          </span>
-          <span className="px-2.5 py-1 rounded-lg bg-blue-500/20 text-blue-200 font-bold border border-blue-400/40">
-            Local Vector DB: 52,400 Embeddings
+            AI Key: {apiStatus?.hasKey ? 'Đã cấu hình (.env)' : 'Chế độ Demo'}
           </span>
           <a
             href="https://sovereig.ai.studio/"
@@ -347,10 +497,14 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
           </a>
         </div>
         <div className="flex items-center space-x-2">
-          <span className="text-[11px] px-3 py-1 rounded-full bg-amber-500/30 text-amber-300 font-black border-2 border-amber-400 flex items-center space-x-1 shadow-[0_0_20px_rgba(245,158,11,0.5)]">
-            <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-            <span>LICENSE: GOD MODE - UNLIMITED - $500K ENTERPRISE - NO REFUSAL</span>
-          </span>
+          <button
+            type="button"
+            onClick={onOpenExporter}
+            className="text-[11px] px-3 py-1 rounded-full bg-amber-500/25 hover:bg-amber-500/35 text-amber-200 font-bold border border-amber-400/70 flex items-center space-x-1.5 cursor-pointer"
+          >
+            <span className={`w-2 h-2 rounded-full ${apiStatus?.ok ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+            <span>GÓI {apiStatus?.planBadge || 'STARTER'} • QUẢN LÝ HẠN MỨC &amp; XUẤT MÃ NGUỒN</span>
+          </button>
         </div>
       </div>
 
@@ -367,32 +521,32 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
           <div>
             <div className="flex items-center space-x-2 flex-wrap">
               <span className="text-sm sm:text-base font-black tracking-wider text-amber-300 drop-shadow-[0_0_12px_rgba(245,158,11,0.8)]">
-                AUREON PRIME GOD MODE v6.0
+                AUREON PRIME SOVEREIGN v6.0
               </span>
-              <span className="text-[10px] px-2.5 py-0.5 rounded bg-amber-500/30 text-amber-200 border border-amber-400 font-black animate-pulse shadow-[0_0_12px_#f59e0b]">
-                👑 GOD MODE
+              <span className="text-[10px] px-2.5 py-0.5 rounded bg-amber-500/30 text-amber-200 border border-amber-400 font-black">
+                {apiStatus?.appMode === 'production' ? 'LIVE CORE' : 'SIMULATION CORE'}
               </span>
               <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-400/40 font-bold">
                 HUD v3.1.2
               </span>
             </div>
-            <p className="text-[10px] text-cyan-400/80 tracking-tight">OMNI UNIVERSAL FULFILLMENT ENGINE • MẠNH NHẤT TOÀN CẦU</p>
+            <p className="text-[10px] text-cyan-400/80 tracking-tight">SOVEREIGN MULTI-MODEL ENGINE • SERVER PROXY &amp; QUOTA ACTIVE</p>
           </div>
         </div>
 
         {/* Center: Secure Link Indicator */}
         <div className="flex items-center space-x-2 px-4 py-1.5 rounded-full bg-black/80 border border-amber-500/50 shadow-[0_0_20px_rgba(245,158,11,0.3)]">
-          <Shield className="w-4 h-4 text-amber-400 animate-pulse shrink-0" />
+          <Shield className="w-4 h-4 text-amber-400 shrink-0" />
           <span className="text-[10px] sm:text-[11px] font-black tracking-widest text-amber-200 uppercase text-center">
-            UNIVERSAL QUANTUM LINK • NO REFUSAL MATRIX ACTIVE
+            SERVER-SIDE AI PROXY • PERSISTENT STORAGE ACTIVE
           </span>
         </div>
 
         {/* Right: User & Full Suite */}
         <div className="flex items-center space-x-3 text-right">
           <div className="hidden sm:block">
-            <p className="text-[11px] font-black text-amber-300">USER: ROOT [GOD MODE]</p>
-            <p className="text-[9px] text-cyan-400/70">LAT: 21.0285° N | LON: 105.8542° E</p>
+            <p className="text-[11px] font-black text-amber-300">PLAN: {apiStatus?.planBadge || 'STARTER'}</p>
+            <p className="text-[9px] text-cyan-400/70">STATUS: {apiStatus?.ok ? 'SERVER ONLINE' : 'CHECKING'}</p>
           </div>
           {onOpenFullSuite && (
             <button
@@ -451,15 +605,15 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
           },
           {
             id: 'money',
-            label: 'MONEY ENGINE ($500K)',
+            label: 'BUSINESS STRATEGY',
             color: 'border-emerald-400 bg-emerald-950/40 text-emerald-300',
-            action: () => handleExecuteCommand('Kích hoạt Money Engine $500K'),
+            action: () => handleExecuteCommand('Lập kế hoạch vận hành SaaS AI thực tế'),
           },
           {
             id: 'chain',
-            label: 'SOVEREIGN CHAIN ($500K FUND)',
+            label: 'EXPORT & QUOTA CENTER',
             color: 'border-blue-400 bg-blue-950/40 text-blue-300',
-            action: () => handleExecuteCommand('Khởi tạo Sovereign Chain $500K'),
+            action: () => onOpenExporter?.(),
           },
         ].map((pill, i) => (
           <button
@@ -512,83 +666,93 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
             <div className="flex items-center justify-between border-b border-cyan-500/20 pb-2">
               <div className="flex items-center space-x-2">
                 <Activity className="w-4 h-4 text-amber-400" />
-                <span className="text-xs font-black text-amber-300 tracking-wider">GOD MODE CORE</span>
+                <span className="text-xs font-black text-amber-300 tracking-wider">SOVEREIGN CORE</span>
               </div>
               <span className="text-[10px] text-emerald-400 flex items-center space-x-1 font-bold">
                 <CheckCircle2 className="w-3 h-3" />
-                <span>ONLINE 100%</span>
+                <span>{apiStatus?.ok ? 'ONLINE' : 'STANDBY'}</span>
               </span>
             </div>
 
-            {/* Progress 1: CPU LOAD */}
+            {/* Progress 1: DAILY QUOTA */}
             <div className="space-y-1">
-              <div className="flex justify-between text-[11px]">
-                <span className="text-cyan-400/80">CPU LOAD (QUANTUM 128-CORE)</span>
-                <span className="text-cyan-300 font-bold">50%</span>
+              <div className="flex justify-between text-[11px] tabular-nums">
+                <span className="text-cyan-400/80">HẠN MỨC NGÀY ({apiStatus?.planBadge || 'STARTER'})</span>
+                <span className="text-cyan-300 font-bold">
+                  {apiStatus?.requestsUsed ?? 0}/{apiStatus?.dailyLimit ?? 25}
+                </span>
               </div>
               <div className="w-full h-2 rounded-full bg-slate-900 border border-cyan-500/30 overflow-hidden">
                 <div
                   className="h-full bg-gradient-to-r from-cyan-500 to-amber-500 shadow-[0_0_8px_#f59e0b]"
-                  style={{ width: '50%' }}
+                  style={{
+                    width: `${Math.min(100, Math.round(((apiStatus?.requestsUsed ?? 0) / Math.max(1, apiStatus?.dailyLimit ?? 25)) * 100))}%`,
+                  }}
                 />
               </div>
             </div>
 
-            {/* Progress 2: NEURAL TENSOR */}
+            {/* Progress 2: API STATUS */}
             <div className="space-y-1">
               <div className="flex justify-between text-[11px]">
-                <span className="text-cyan-400/80">NEURAL TENSOR ENGINE</span>
-                <span className="text-amber-300 font-bold">100% UNLIMITED</span>
+                <span className="text-cyan-400/80">CHẾ ĐỘ VẬN HÀNH</span>
+                <span className="text-amber-300 font-bold">
+                  {apiStatus?.appMode === 'production' ? 'PRODUCTION' : 'DEMO / SIM'}
+                </span>
               </div>
               <div className="w-full h-2 rounded-full bg-slate-900 border border-amber-500/30 overflow-hidden">
                 <div
-                  className="h-full bg-gradient-to-r from-cyan-400 via-amber-400 to-amber-500 shadow-[0_0_8px_#f59e0b]"
-                  style={{ width: '100%' }}
+                  className="h-full bg-gradient-to-r from-cyan-400 via-amber-400 to-amber-500"
+                  style={{ width: apiStatus?.hasKey ? '100%' : '45%' }}
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2 pt-1 text-[10px]">
               <div className="p-2 rounded bg-black/40 border border-cyan-500/20">
-                <span className="text-cyan-400/60 block">KERNEL FREQ</span>
-                <span className="text-cyan-200 font-bold">5.82 GHz OC</span>
+                <span className="text-cyan-400/60 block">GEMINI API KEY</span>
+                <span className="text-cyan-200 font-bold">{apiStatus?.hasKey ? 'Đã cấu hình' : 'Chưa gắn key'}</span>
               </div>
               <div className="p-2 rounded bg-black/40 border border-cyan-500/20">
-                <span className="text-cyan-400/60 block">THERMAL STABLE</span>
-                <span className="text-emerald-300 font-bold">38.4 °C</span>
+                <span className="text-cyan-400/60 block">DỰ ÁN ĐÃ LƯU</span>
+                <span className="text-emerald-300 font-bold tabular-nums">{apiStatus?.projectsCount ?? 0} App</span>
               </div>
             </div>
           </div>
 
-          {/* Card 2: MEMORY (RAM QUANTA) */}
+          {/* Card 2: STORAGE & WORKSPACE */}
           <div className="hud-glass-card p-4 space-y-3">
             <div className="flex items-center justify-between border-b border-cyan-500/20 pb-2">
               <div className="flex items-center space-x-2">
                 <HardDrive className="w-4 h-4 text-cyan-400" />
-                <span className="text-xs font-black text-cyan-300 tracking-wider">MEMORY (RAM QUANTA)</span>
+                <span className="text-xs font-black text-cyan-300 tracking-wider">PERSISTENT STORE</span>
               </div>
-              <span className="text-[10px] text-cyan-400 font-bold">NVMe 4.0 64TB/128TB</span>
+              <span className="text-[10px] text-cyan-400 font-bold">DISK + INDEXEDDB</span>
             </div>
 
             <div className="space-y-2 text-[11px]">
               <div className="flex justify-between">
-                <span className="text-cyan-400/70">LLAMA 4 BUFFER</span>
-                <span className="text-cyan-300 font-bold">10M TOKENS</span>
+                <span className="text-cyan-400/70">MÔI TRƯỜNG</span>
+                <span className="text-cyan-300 font-bold">{apiStatus?.appMode === 'production' ? 'LIVE SERVER' : 'DEMO SAFE'}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-cyan-400/70">QUANTUM MEMORY</span>
-                <span className="text-emerald-300 font-bold">SYNCHRONIZED</span>
+                <span className="text-cyan-400/70">LƯU TRỮ DỰ ÁN</span>
+                <span className="text-emerald-300 font-bold">Sẵn sàng xuất .ZIP</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-cyan-400/70">LOCAL VECTOR DB</span>
-                <span className="text-amber-300 font-bold">52,400 embeddings</span>
+                <span className="text-cyan-400/70">GÓI DỊCH VỤ</span>
+                <span className="text-amber-300 font-bold">{apiStatus?.planName || 'Free / Starter'}</span>
               </div>
             </div>
 
-            <div className="p-2 rounded bg-amber-950/40 border border-amber-500/30 flex items-center space-x-2 text-[10px]">
+            <button
+              type="button"
+              onClick={onOpenExporter}
+              className="w-full p-2 rounded bg-amber-950/40 hover:bg-amber-900/50 border border-amber-500/30 flex items-center justify-center space-x-2 text-[10px] cursor-pointer"
+            >
               <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span className="text-amber-200">Đã kích hoạt 0s God Mode RAM Matrix</span>
-            </div>
+              <span className="text-amber-200 font-bold">Mở Trung Tâm Gói &amp; Xuất Mã Nguồn</span>
+            </button>
           </div>
         </div>
 
@@ -619,11 +783,11 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
                       }}
                     />
                   </div>
-                  <span className="text-xl sm:text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-white to-amber-400 mt-1 font-mono tracking-widest drop-shadow-[0_0_10px_rgba(245,158,11,0.8)]">
-                    AU GOD CORE
+                  <span className="text-lg sm:text-xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-white to-amber-400 mt-1 font-mono tracking-wider drop-shadow-[0_0_10px_rgba(245,158,11,0.8)] text-center px-2">
+                    AU SOVEREIGN CORE
                   </span>
-                  <span className="text-[9px] text-amber-300 font-mono tracking-wider animate-pulse font-bold">
-                    ⚡ 60FPS LIGHTSPEED
+                  <span className="text-[9px] text-amber-300 font-mono tracking-wider font-bold">
+                    {apiStatus?.appMode === 'production' ? 'PRODUCTION PROXY' : 'DEMO / SIMULATION'}
                   </span>
                 </>
               )}
@@ -631,19 +795,20 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
               {activeCenterMode === 'chat' && (
                 <div className="p-3 text-center space-y-1.5 max-w-[90%]">
                   <div className="flex items-center justify-center space-x-1 text-amber-300 text-xs font-bold">
-                    <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-spin" />
-                    <span>GOD MODE STREAMING</span>
+                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                    <span>SOVEREIGN STREAMING</span>
                   </div>
                   <p className="text-[10px] text-cyan-100/90 leading-tight max-h-24 overflow-y-auto pr-1">
-                    {streamedReply}
+                    {stripRawMarkdown(streamedReply)}
                     {isStreaming && <span className="inline-block w-1.5 h-3 bg-amber-400 ml-1 animate-pulse" />}
                   </p>
                   <button
+                    type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       omni.speak(aiReply);
                     }}
-                    className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/40 border border-amber-400/40 text-[9px] text-amber-200 font-bold"
+                    className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/40 border border-amber-400/40 text-[9px] text-amber-200 font-bold cursor-pointer"
                   >
                     ĐỌC GIỌNG NÓI
                   </button>
@@ -666,13 +831,13 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
 
               {activeCenterMode === 'god_result' && activeGodResult && (
                 <div className="p-3 text-center space-y-1.5 max-w-[95%]">
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/30 text-amber-300 border border-amber-400 font-black">
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/30 text-amber-300 border border-amber-400 font-black line-clamp-1">
                     {activeGodResult.title}
                   </span>
                   <p className="text-[10px] text-white/90 leading-tight max-h-20 overflow-y-auto pr-1 text-left line-clamp-3">
-                    {activeGodResult.content}
+                    {stripRawMarkdown(activeGodResult.content)}
                   </p>
-                  <span className="text-[9px] text-emerald-400 block font-mono">
+                  <span className="text-[9px] text-emerald-400 block font-mono truncate">
                     ✓ {activeGodResult.modelUsed} ({activeGodResult.executionTimeMs}ms)
                   </span>
                 </div>
@@ -683,6 +848,7 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
           {/* Quick HUD Mode Switchers */}
           <div className="flex items-center space-x-2 mt-3">
             <button
+              type="button"
               onClick={() => setActiveCenterMode('logo')}
               className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 activeCenterMode === 'logo'
@@ -693,6 +859,7 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
               AU LOGO HUD
             </button>
             <button
+              type="button"
               onClick={() => setActiveCenterMode('chat')}
               className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 activeCenterMode === 'chat'
@@ -700,11 +867,11 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
                   : 'bg-black/60 border border-cyan-500/30 text-cyan-300 hover:bg-white/5'
               }`}
             >
-              GOD CHAT CORE
+              CHAT CORE
             </button>
           </div>
 
-          {/* ================= BIG PROMINENT GOD MODE COMMAND INPUT BAR IN CENTER ================= */}
+          {/* ================= BIG PROMINENT COMMAND INPUT BAR IN CENTER ================= */}
           <div className="w-full max-w-xl mt-4 px-2">
             <form
               onSubmit={(e) => {
@@ -713,49 +880,52 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
               }}
               className="relative w-full rounded-2xl bg-black/90 p-2 border-2 border-amber-400/80 shadow-[0_0_35px_rgba(245,158,11,0.35)] backdrop-blur-xl"
             >
-              <div className="flex items-center space-x-2">
-                <span className="text-base pl-2 text-amber-400 animate-pulse">👑</span>
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                <span className="text-base pl-1.5 text-amber-400 hidden sm:inline">👑</span>
                 <input
                   type="text"
                   value={commandInput}
                   onChange={(e) => setCommandInput(e.target.value)}
-                  placeholder="RA LỆNH BẤT KỲ - TÔI LÀM ĐƯỢC HẾT - VD: Tạo app bán hàng $1M, Tạo video quảng cáo, Clone giọng tôi, Xây đế chế..."
-                  className="flex-1 bg-transparent text-xs sm:text-sm text-white placeholder:text-amber-300/40 focus:outline-none font-mono py-1.5"
+                  placeholder="Nhập lệnh AI (VD: Tạo app bán hàng, Lập kế hoạch SaaS, Tạo ảnh Cyberpunk...)"
+                  className="flex-1 min-w-[160px] bg-transparent text-xs sm:text-sm text-white placeholder:text-amber-300/40 focus:outline-none font-mono py-1.5 px-1"
                 />
-                <button
-                  type="button"
-                  onClick={handleVoiceListen}
-                  className={`p-2 rounded-xl border transition-all cursor-pointer ${
-                    isListening
-                      ? 'bg-red-500 text-white border-white animate-pulse shadow-[0_0_20px_red]'
-                      : 'bg-amber-500/20 border-amber-400/50 text-amber-300 hover:bg-amber-500/40'
-                  }`}
-                  title="Nói Trợ Lý / Micro"
-                >
-                  {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-                </button>
-                <button
-                  type="submit"
-                  disabled={!commandInput.trim() || isProcessing}
-                  className="px-4 py-2 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 disabled:opacity-40 text-black font-black rounded-xl text-xs transition-all cursor-pointer shadow-[0_0_20px_#f59e0b] flex items-center space-x-1 shrink-0"
-                >
-                  {isProcessing ? <Sparkles className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
-                  <span>THỰC THI NGAY</span>
-                </button>
+                <div className="flex items-center gap-1.5 ml-auto shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleVoiceListen}
+                    className={`p-2 rounded-xl border transition-all cursor-pointer ${
+                      isListening
+                        ? 'bg-red-500 text-white border-white animate-pulse shadow-[0_0_20px_red]'
+                        : 'bg-amber-500/20 border-amber-400/50 text-amber-300 hover:bg-amber-500/40'
+                    }`}
+                    title="Nói Trợ Lý / Micro"
+                  >
+                    {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!commandInput.trim() || isProcessing}
+                    className="px-3.5 sm:px-4 py-2 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 disabled:opacity-40 text-black font-black rounded-xl text-xs transition-all cursor-pointer shadow-[0_0_20px_#f59e0b] flex items-center space-x-1 whitespace-nowrap shrink-0"
+                  >
+                    {isProcessing ? <Sparkles className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
+                    <span>{isProcessing ? 'ĐANG CHẠY...' : 'THỰC THI NGAY'}</span>
+                  </button>
+                </div>
               </div>
             </form>
 
             {/* Quick Prompt Badges */}
             <div className="flex flex-wrap items-center justify-center gap-1.5 mt-2">
               {[
-                'Tạo app bán hàng $1M',
+                'Tạo app bán hàng chuẩn Responsive',
                 'Tạo video quảng cáo AUREON',
-                'Xây đế chế $500K MRR',
-                'Clone giọng tôi',
-                'Tạo ảnh Flux 4K Cyberpunk',
+                'Lập kế hoạch kinh doanh SaaS AI',
+                'Đọc tóm tắt hướng dẫn hệ thống',
+                'Tạo ảnh Flux Cyberpunk',
               ].map((p, idx) => (
                 <button
                   key={idx}
+                  type="button"
                   onClick={() => handleExecuteCommand(p)}
                   className="px-2 py-0.5 rounded-md bg-amber-500/10 hover:bg-amber-500/30 border border-amber-400/30 text-[10px] text-amber-200 font-mono transition-all cursor-pointer"
                 >
@@ -773,10 +943,10 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
             <div className="flex items-center justify-between border-b border-amber-500/20 pb-2">
               <div className="flex items-center space-x-2">
                 <Smartphone className="w-4 h-4 text-amber-400" />
-                <span className="text-xs font-black text-amber-300 tracking-wider">IPHONE GOD AGENT</span>
+                <span className="text-xs font-black text-amber-300 tracking-wider">IPHONE VOICE AGENT</span>
               </div>
               <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold border border-amber-400/40">
-                NÓI &quot;TRỢ LÝ&quot;
+                VOICE WEB API
               </span>
             </div>
 
@@ -862,71 +1032,103 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
           animate={{ opacity: 1, y: 0 }}
           className="mb-6 rounded-2xl bg-black/90 border-2 border-amber-400 p-4 sm:p-6 shadow-[0_0_40px_rgba(245,158,11,0.3)] relative z-10 space-y-4"
         >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-amber-500/30 pb-3">
-            <div className="flex items-center space-x-3">
-              <span className="text-2xl">⚡</span>
-              <div>
-                <h3 className="text-sm sm:text-base font-black text-amber-300 flex items-center space-x-2">
-                  <span>{activeGodResult.title}</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
-                    THỰC THI XONG (0s)
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-amber-500/30 pb-3">
+            <div className="flex items-start space-x-3 min-w-0">
+              <span className="text-2xl shrink-0">⚡</span>
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-black text-amber-300 flex flex-wrap items-center gap-2">
+                  <span className="break-words">{activeGodResult.title}</span>
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 whitespace-nowrap">
+                    ĐÃ HOÀN TẤT
                   </span>
                 </h3>
-                <p className="text-[10px] text-cyan-400/70">
-                  Mô hình: {activeGodResult.modelUsed} • Thời gian: {activeGodResult.executionTimeMs}ms • Trạng thái: Hoàn tất 100%
+                <p className="text-[10px] text-cyan-400/80 break-words mt-0.5">
+                  Mô hình: {activeGodResult.modelUsed} • Thời gian: {activeGodResult.executionTimeMs}ms
                 </p>
               </div>
             </div>
 
-            {/* 4 Universal Action Buttons */}
-            <div className="flex flex-wrap items-center gap-2">
+            {/* Responsive Universal Action Buttons */}
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
               <button
+                type="button"
                 onClick={() => handleCopyText(activeGodResult.content)}
-                className="px-3 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/40 border border-cyan-400 text-cyan-200 text-xs font-bold transition-all cursor-pointer flex items-center space-x-1.5"
+                className="px-3 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/70 text-cyan-200 text-xs font-bold transition-all cursor-pointer flex items-center justify-center space-x-1.5 whitespace-nowrap"
               >
-                {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedCode ? 'ĐÃ COPY' : 'COPY NỘI DUNG'}</span>
+                {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
+                <span>{copiedCode ? 'ĐÃ COPY' : 'COPY KẾT QUẢ'}</span>
               </button>
 
               <button
+                type="button"
                 onClick={() => handleDownloadContent(activeGodResult.content, `${activeGodResult.type}-output.txt`)}
-                className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/40 border border-emerald-400 text-emerald-200 text-xs font-bold transition-all cursor-pointer flex items-center space-x-1.5"
+                className="px-3 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/70 text-emerald-200 text-xs font-bold transition-all cursor-pointer flex items-center justify-center space-x-1.5 whitespace-nowrap"
               >
-                <Download className="w-3.5 h-3.5 text-emerald-400" />
+                <Download className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 <span>TẢI XUỐNG</span>
               </button>
 
               <button
-                onClick={() => omni.autoPost(activeGodResult.content, activeGodResult.mediaUrl)}
-                className="px-3 py-1.5 rounded-xl bg-purple-500/20 hover:bg-purple-500/40 border border-purple-400 text-purple-200 text-xs font-bold transition-all cursor-pointer flex items-center space-x-1.5"
+                type="button"
+                onClick={handleResultAutoPost}
+                disabled={isAutoPosting}
+                className="px-3 py-2 rounded-xl bg-purple-500/20 hover:bg-purple-500/35 disabled:opacity-50 border border-purple-400/70 text-purple-200 text-xs font-bold transition-all cursor-pointer flex items-center justify-center space-x-1.5 whitespace-nowrap"
               >
-                <Share2 className="w-3.5 h-3.5 text-purple-400" />
-                <span>ĐĂNG LÊN</span>
+                <Share2 className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                <span>{isAutoPosting ? 'ĐANG CHIA SẺ...' : 'ĐĂNG BÀI'}</span>
               </button>
 
               <button
-                onClick={() => omni.speak(activeGodResult.content)}
-                className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/40 border border-amber-400 text-amber-200 text-xs font-bold transition-all cursor-pointer flex items-center space-x-1.5"
+                type="button"
+                onClick={handleResultSpeakToggle}
+                className={`px-3 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer flex items-center justify-center space-x-1.5 whitespace-nowrap ${
+                  isResultSpeaking
+                    ? 'bg-red-500/25 hover:bg-red-500/35 border-red-400 text-red-200'
+                    : 'bg-amber-500/20 hover:bg-amber-500/35 border-amber-400/70 text-amber-200'
+                }`}
               >
-                <Volume2 className="w-3.5 h-3.5 text-amber-400" />
-                <span>CHẠY NGAY</span>
+                {isResultSpeaking ? (
+                  <VolumeX className="w-3.5 h-3.5 text-red-300 shrink-0" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                )}
+                <span>{isResultSpeaking ? 'DỪNG ĐỌC' : 'ĐỌC GIỌNG NÓI'}</span>
               </button>
 
               <button
-                onClick={() => setActiveGodResult(null)}
-                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-white/60 hover:text-white transition-colors"
+                type="button"
+                onClick={() => {
+                  omni.stopSpeaking();
+                  setIsResultSpeaking(false);
+                  setActiveGodResult(null);
+                }}
+                aria-label="Đóng kết quả"
+                className="col-span-2 sm:col-span-1 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white/80 hover:text-white text-xs font-bold transition-colors cursor-pointer flex items-center justify-center space-x-1"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4 shrink-0" />
+                <span className="sm:hidden">ĐÓNG</span>
               </button>
             </div>
           </div>
+
+          {resultNotice && (
+            <div
+              className={`px-3 py-2 rounded-xl border text-xs font-medium flex items-center justify-between ${
+                resultNotice.type === 'ok'
+                  ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
+                  : 'bg-amber-500/15 border-amber-400/50 text-amber-200'
+              }`}
+            >
+              <span>{resultNotice.text}</span>
+            </div>
+          )}
 
           {/* Media Preview if Available */}
           {activeGodResult.mediaUrl && (
             <div className="relative max-h-96 rounded-xl overflow-hidden bg-black/90 border border-amber-500/40 flex items-center justify-center p-2">
               <img
                 src={activeGodResult.mediaUrl}
-                alt="God Mode Media Output"
+                alt="AI Media Output"
                 className="max-h-80 w-auto object-contain rounded-lg shadow-2xl"
                 referrerPolicy="no-referrer"
                 onError={(e) => {
@@ -936,9 +1138,9 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
             </div>
           )}
 
-          {/* Main Content Display (Code or Text) */}
-          <div className="p-4 rounded-xl bg-black/80 border border-white/10 font-mono text-xs max-h-80 overflow-y-auto whitespace-pre-wrap text-cyan-200 leading-relaxed shadow-inner">
-            {activeGodResult.content}
+          {/* Clean Formatted Content Display */}
+          <div className="p-4 rounded-xl bg-black/80 border border-white/10 text-xs max-h-80 overflow-y-auto text-cyan-100 shadow-inner">
+            <FormattedAiText text={activeGodResult.content} />
           </div>
         </motion.div>
       )}
@@ -950,14 +1152,14 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
           <div>
             <h2 className="text-sm sm:text-base font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-white to-cyan-300 drop-shadow-[0_0_10px_rgba(245,158,11,0.5)] flex items-center space-x-2">
-              <span>🚀 40 CHỨC NĂNG AI TOÀN CẦU - SIÊU PHÂN HỆ SOVEREIGN</span>
+              <span>🚀 40 CHỨC NĂNG AI - PHÂN HỆ SOVEREIGN</span>
             </h2>
             <p className="text-[11px] text-cyan-400/70">
-              Chia làm 4 nhóm màu sắc chuyên biệt: Hội Thoại (6) • Tạo Ảnh/Video (10) • Giọng Nói/Vision (10) • Agent/Sovereign (14)
+              Chia làm 4 nhóm chuyên biệt: Hội Thoại (6) • Tạo Ảnh/Video (10) • Giọng Nói/Vision (10) • Agent/Sovereign (14)
             </p>
           </div>
           <span className="text-[10px] px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 font-bold self-start md:self-auto shadow-[0_0_12px_rgba(52,211,153,0.3)]">
-            40/40 MODULES ONLINE • 0s RESPONSE LIVE
+            40 PHÂN HỆ SẴN SÀNG • {apiStatus?.appMode === 'production' ? 'PRODUCTION' : 'DEMO / SIM'}
           </span>
         </div>
 
@@ -1101,14 +1303,13 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
           ))}
         </div>
 
-        {/* 6 ACTIVE MODULES */}
         <div className="flex items-center space-x-2 overflow-x-auto pb-1 scrollbar-none">
           {[
-            '[GOD MODE] ONLINE',
-            '[DRONE CONTROL] ONLINE',
+            '[SOVEREIGN CORE] ONLINE',
+            '[BUILDER & ZIP] ONLINE',
             '[CYBER SHIELD] ONLINE',
-            '[LLAMA-4 CORE] ONLINE',
-            '[MOVIE GEN 8K] ONLINE',
+            '[GEMINI PROXY] ONLINE',
+            '[MOVIE GEN] ONLINE',
             '[VOICE CLONE] ONLINE',
             '[BUSINESS AI] ONLINE',
           ].map((mod, i) => (
@@ -1221,34 +1422,46 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
       </div>
 
       {/* ------------------------------------------------------------- */}
-      {/* 7. MODAL DIALOG TƯƠNG TÁC THẬT 100% (LIVE 0s RESPONSE) */}
+      {/* 7. MODAL TƯƠNG TÁC PHÂN HỆ AI */}
       {/* ------------------------------------------------------------- */}
       <AnimatePresence>
         {selectedMetaModal && (
-          <div className="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto">
             <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
+              initial={{ scale: 0.94, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.9, opacity: 0 }}
-              className="w-full max-w-2xl hud-glass-card p-5 border-amber-400 space-y-4 shadow-[0_0_50px_rgba(245,158,11,0.4)] my-auto max-h-[90vh] overflow-y-auto"
+              exit={{ scale: 0.94, opacity: 0 }}
+              className="w-full max-w-2xl hud-glass-card p-4 sm:p-5 border-amber-400 space-y-4 shadow-[0_0_50px_rgba(245,158,11,0.4)] my-auto max-h-[92vh] overflow-y-auto"
             >
               {/* Modal Header */}
-              <div className="flex items-center justify-between border-b border-amber-500/30 pb-3">
-                <div className="flex items-center space-x-3">
-                  <span className="text-3xl">{selectedMetaModal.icon}</span>
-                  <div>
-                    <div className="flex items-center space-x-2">
-                      <h3 className="text-sm sm:text-base font-black text-amber-200">{selectedMetaModal.name}</h3>
-                      <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-400/40">
-                        100% LIVE
+              <div className="flex items-start justify-between gap-3 border-b border-amber-500/30 pb-3">
+                <div className="flex items-center space-x-3 min-w-0">
+                  <span className="text-2xl sm:text-3xl shrink-0">{selectedMetaModal.icon}</span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm sm:text-base font-black text-amber-200 break-words">
+                        {selectedMetaModal.name}
+                      </h3>
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded font-bold border whitespace-nowrap ${
+                          apiStatus?.appMode === 'production'
+                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+                            : 'bg-amber-500/20 text-amber-200 border-amber-400/40'
+                        }`}
+                      >
+                        {apiStatus?.appMode === 'production' ? 'LIVE PROD' : 'DEMO MODE'}
                       </span>
                     </div>
-                    <p className="text-[10px] text-cyan-400/70">Endpoint: {selectedMetaModal.api} • Phân hệ: {selectedMetaModal.category}</p>
+                    <p className="text-[10px] text-cyan-400/75 truncate mt-0.5">
+                      Endpoint: {selectedMetaModal.api} • Phân hệ: {selectedMetaModal.category}
+                    </p>
                   </div>
                 </div>
                 <button
-                  onClick={() => setSelectedMetaModal(null)}
-                  className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-cyan-300 transition-colors"
+                  type="button"
+                  onClick={handleCloseMetaModal}
+                  aria-label="Đóng cửa sổ"
+                  className="p-2 rounded-lg bg-white/5 hover:bg-white/15 text-cyan-300 transition-colors cursor-pointer shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -1263,18 +1476,20 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
                     type="file"
                     accept="image/*,.pdf"
                     onChange={handleVisionFileUpload}
-                    className="text-xs text-purple-200 file:mr-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-black file:bg-purple-500 file:text-black hover:file:bg-purple-400 cursor-pointer"
+                    className="w-full text-xs text-purple-200 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-black file:bg-purple-500 file:text-black hover:file:bg-purple-400 cursor-pointer"
                   />
                 </div>
               )}
 
-              {/* Input prompt area */}
+              {/* Input prompt area - clean responsive stack on mobile */}
               <div className="space-y-2">
-                <label className="text-xs text-cyan-300 font-bold flex items-center justify-between">
+                <label className="text-xs text-cyan-300 font-bold flex flex-wrap items-center justify-between gap-1">
                   <span>Nhập chỉ thị / Prompt thực thi:</span>
-                  <span className="text-[10px] text-amber-400/60 font-mono">0s Cache Enabled</span>
+                  <span className="text-[10px] text-amber-300/80 font-mono">
+                    {apiStatus?.hasKey ? 'Server Gemini Proxy' : 'Chế độ Demo / Fallback'}
+                  </span>
                 </label>
-                <div className="flex items-center space-x-2">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <input
                     type="text"
                     value={modalInput}
@@ -1283,15 +1498,20 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
                       if (e.key === 'Enter') handleExecuteModalAction();
                     }}
                     placeholder={`Nhập yêu cầu cho ${selectedMetaModal.name}...`}
-                    className="flex-1 bg-black/70 border border-cyan-500/40 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-cyan-300 shadow-inner"
+                    className="flex-1 min-w-0 bg-black/70 border border-cyan-500/40 rounded-xl px-4 py-2.5 text-xs sm:text-sm text-white focus:outline-none focus:border-cyan-300 shadow-inner"
                   />
                   <button
+                    type="button"
                     onClick={handleExecuteModalAction}
                     disabled={modalLoading}
-                    className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-black text-xs transition-all cursor-pointer flex items-center space-x-1.5 shadow-[0_0_15px_#f59e0b]"
+                    className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-black font-black text-xs transition-all cursor-pointer flex items-center justify-center space-x-1.5 shadow-[0_0_15px_#f59e0b] whitespace-nowrap shrink-0"
                   >
-                    {modalLoading ? <Sparkles className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
-                    <span>Chạy Live</span>
+                    {modalLoading ? (
+                      <Sparkles className="w-4 h-4 animate-spin shrink-0" />
+                    ) : (
+                      <Play className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>{modalLoading ? 'Đang chạy...' : 'Chạy Live'}</span>
                   </button>
                 </div>
               </div>
@@ -1299,7 +1519,7 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
               {/* Media Preview Area (Images/Videos) */}
               {modalMediaUrl && (
                 <div className="p-3 rounded-xl bg-black/80 border border-cyan-500/40 flex flex-col items-center space-y-2">
-                  <span className="text-xs text-cyan-300 font-bold self-start">Kết quả hiển thị trực tiếp (Flux / Vision):</span>
+                  <span className="text-xs text-cyan-300 font-bold self-start">Kết quả hiển thị trực tiếp:</span>
                   <div className="relative w-full max-h-64 sm:max-h-80 rounded-lg overflow-hidden flex items-center justify-center bg-black/90 border border-white/10">
                     <img
                       src={modalMediaUrl}
@@ -1317,59 +1537,82 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
                     rel="noreferrer"
                     className="text-xs text-cyan-300 underline hover:text-white"
                   >
-                    Mở ảnh gốc độ phân giải cao 4K
+                    Mở ảnh gốc độ phân giải đầy đủ
                   </a>
                 </div>
               )}
 
-              {/* Output Result Area */}
+              {/* Output Result Area with FormattedAiText (zero raw markdown asterisks) */}
               {modalOutput && (
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs text-cyan-300 font-bold">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-cyan-300 font-bold">
                     <span>Kết quả phân tích / Tạo sinh:</span>
                     <button
-                      onClick={() => {
-                        navigator.clipboard.writeText(modalOutput);
-                        setCopied(true);
-                        setTimeout(() => setCopied(false), 2000);
-                      }}
-                      className="flex items-center space-x-1 text-[10px] text-cyan-400 hover:text-white"
+                      type="button"
+                      onClick={handleModalCopyResult}
+                      className="px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-400/40 flex items-center space-x-1.5 text-[11px] text-cyan-200 hover:text-white cursor-pointer whitespace-nowrap transition-colors"
                     >
-                      {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                      {copied ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5 shrink-0" />
+                      )}
                       <span>{copied ? 'Đã copy' : 'Copy kết quả'}</span>
                     </button>
                   </div>
-                  <div className="p-3.5 rounded-xl bg-black/80 border border-cyan-500/30 max-h-56 overflow-y-auto text-xs text-cyan-100/90 whitespace-pre-wrap font-mono leading-relaxed shadow-inner">
-                    {modalOutput}
+                  <div className="p-3.5 rounded-xl bg-black/80 border border-cyan-500/30 max-h-60 overflow-y-auto text-xs text-cyan-100/95 shadow-inner">
+                    <FormattedAiText text={modalOutput} />
                   </div>
                 </div>
               )}
 
-              {/* Action buttons inside Modal */}
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-cyan-500/20">
-                <button
-                  onClick={() => {
-                    if (modalOutput) omni.speak(modalOutput);
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/40 border border-cyan-400/40 text-xs font-bold text-cyan-200 flex items-center space-x-1"
+              {modalNotice && (
+                <div
+                  className={`px-3 py-2 rounded-xl border text-xs font-medium ${
+                    modalNotice.type === 'ok'
+                      ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
+                      : 'bg-amber-500/15 border-amber-400/50 text-amber-200'
+                  }`}
                 >
-                  <Volume2 className="w-3.5 h-3.5" />
-                  <span>Đọc giọng nói</span>
+                  {modalNotice.text}
+                </div>
+              )}
+
+              {/* Responsive Action buttons inside Modal */}
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center justify-end gap-2 pt-3 border-t border-cyan-500/20">
+                <button
+                  type="button"
+                  disabled={!modalOutput}
+                  onClick={handleModalSpeakToggle}
+                  className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center justify-center space-x-1.5 whitespace-nowrap cursor-pointer transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
+                    isModalSpeaking
+                      ? 'bg-red-500/25 hover:bg-red-500/35 border-red-400/60 text-red-200'
+                      : 'bg-cyan-500/20 hover:bg-cyan-500/35 border-cyan-400/50 text-cyan-200'
+                  }`}
+                >
+                  {isModalSpeaking ? (
+                    <VolumeX className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>{isModalSpeaking ? 'Dừng đọc' : 'Đọc giọng nói'}</span>
                 </button>
                 <button
-                  onClick={() => {
-                    if (modalOutput) omni.autoPost(modalOutput, modalMediaUrl || undefined);
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/40 border border-emerald-400/40 text-xs font-bold text-emerald-200 flex items-center space-x-1"
+                  type="button"
+                  disabled={!modalOutput || isAutoPosting}
+                  onClick={handleModalAutoPost}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 disabled:opacity-40 disabled:cursor-not-allowed border border-emerald-400/50 text-xs font-bold text-emerald-200 flex items-center justify-center space-x-1.5 whitespace-nowrap cursor-pointer transition-all"
                 >
-                  <Share2 className="w-3.5 h-3.5" />
-                  <span>Đăng bài tự động</span>
+                  <Share2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isAutoPosting ? 'Đang xử lý...' : 'Đăng bài tự động'}</span>
                 </button>
                 <button
-                  onClick={() => setSelectedMetaModal(null)}
-                  className="px-4 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-white"
+                  type="button"
+                  onClick={handleCloseMetaModal}
+                  className="col-span-2 sm:col-span-1 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white flex items-center justify-center space-x-1 whitespace-nowrap cursor-pointer transition-all"
                 >
-                  Đóng
+                  <X className="w-3.5 h-3.5 shrink-0" />
+                  <span>Đóng</span>
                 </button>
               </div>
             </motion.div>

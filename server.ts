@@ -2,94 +2,162 @@ import express from 'express';
 import http from 'http';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import { GoogleGenAI, LiveServerMessage, Modality } from '@google/genai';
 import dotenv from 'dotenv';
-import { aiRouter, MODEL_PRICING, estimateCost, resolveTargetModel } from './src/gateway.js';
+import { aiRouter, MODEL_PRICING } from './src/gateway.js';
+import { sovereignStore, PlanId, AppMode, PaymentRecord, SubscriberRecord } from './serverStore.js';
 
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+const GEMINI_TIMEOUT_MS = (() => {
+  const parsed = process.env.GEMINI_TIMEOUT_MS ? parseInt(process.env.GEMINI_TIMEOUT_MS, 10) : 45000;
+  return Number.isFinite(parsed) && parsed >= 5000 ? parsed : 45000;
+})();
 
 app.use(express.json({ limit: '10mb' }));
 
-// In-Memory Admin & System State
-const ADMIN_PASSWORD = 'NghiVy2023-@Duyen1608';
+// Safe CORS Middleware (Allowlist from ALLOWED_ORIGINS + same-origin / localhost / Cloud Run preview)
+const configuredOrigins = (process.env.ALLOWED_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000,https://sovereig.ai.studio')
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
 
-let customApiKey = '';
-let featureFlags = {
-  screenVision: true,
-  powershell: true,
-  playground: true,
-  orchestrator: true,
-  chatbot: true,
-  imageGen: true,
-};
-
-let requestStats = {
-  totalRequests: 142,
-  visionRequests: 28,
-  chatRequests: 54,
-  playgroundRequests: 42,
-  imageRequests: 18,
-  startTime: new Date().toISOString(),
-};
-
-interface PaymentRecord {
-  id: string;
-  username: string;
-  userEmail: string;
-  planId: string;
-  planName: string;
-  amount: string;
-  transactionCode: string;
-  note: string;
-  timestamp: string;
-  status: 'pending' | 'approved' | 'rejected';
-  generatedLicenseKey?: string;
+function isOriginAllowed(origin: string | undefined, hostHeader: string | undefined): boolean {
+  if (!origin) return true;
+  const normalized = origin.replace(/\/+$/, '');
+  if (configuredOrigins.includes(normalized)) return true;
+  if (hostHeader && (normalized === `https://${hostHeader}` || normalized === `http://${hostHeader}`)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(normalized);
+    if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') return true;
+    if (parsed.hostname === 'sovereig.ai.studio' || parsed.hostname.endsWith('.run.app')) return true;
+  } catch {
+    return false;
+  }
+  return false;
 }
 
-interface SubscriberRecord {
-  id: string;
-  username: string;
-  userEmail: string;
-  planId: string;
-  planName: string;
-  licenseKey: string;
-  activatedAt: string;
-  expiresAt: string;
-  status: 'active' | 'expired' | 'revoked';
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  res.setHeader('Vary', 'Origin');
+
+  if (origin) {
+    if (!isOriginAllowed(origin, req.headers.host)) {
+      if (req.path.startsWith('/api')) {
+        return res.status(403).json({ error: 'Origin không nằm trong danh sách ALLOWED_ORIGINS hợp lệ.' });
+      }
+    } else {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Admin-Password');
+    }
+  }
+
+  if (req.method === 'OPTIONS') {
+    return res.status(204).end();
+  }
+  next();
+});
+
+// Admin Security Helpers (Environment-backed or persistent CSPRNG / one-time bootstrap)
+const envSessionSecret = (process.env.ADMIN_SESSION_SECRET || '').trim();
+const envSovereignSecret = (process.env.SOVEREIGN_SECRET_KEY || '').trim();
+const ADMIN_SESSION_SECRET =
+  (envSessionSecret && !['auto', 'none', 'disabled'].includes(envSessionSecret.toLowerCase()) ? envSessionSecret : '') ||
+  (envSovereignSecret && !['auto', 'none', 'disabled'].includes(envSovereignSecret.toLowerCase()) ? envSovereignSecret : '') ||
+  sovereignStore.getOrCreateSessionSecret();
+
+function isUnsetSentinel(val: string | undefined): string {
+  const trimmed = (val || '').trim();
+  if (!trimmed || ['auto', 'none', 'disabled'].includes(trimmed.toLowerCase())) return '';
+  return trimmed;
 }
 
-const pendingPayments: PaymentRecord[] = [
-  {
-    id: 'pay-101',
-    username: 'hungsuashow99',
-    userEmail: 'hungsuashow99@gmail.com',
-    planId: 'pro',
-    planName: 'Gói Pro (599.000 VNĐ)',
-    amount: '599.000 VNĐ',
-    transactionCode: 'FT262259871101',
-    note: 'NAP HUNG99 PRO - Quét VietQR Techcombank',
-    timestamp: new Date(Date.now() - 3600000).toISOString(),
-    status: 'pending',
-  },
-];
+function getConfiguredGeminiApiKey(): string {
+  return isUnsetSentinel(process.env.GEMINI_API_KEY) || isUnsetSentinel(process.env.GEMINI_ARGON_API_KEY);
+}
 
-const subscribers: SubscriberRecord[] = [
-  {
-    id: 'sub-001',
-    username: 'admin_demo',
-    userEmail: 'admin@aistudio.vn',
-    planId: 'enterprise',
-    planName: 'Gói Enterprise',
-    licenseKey: 'GSTUDIO-ENT-2026-VIP-9999',
-    activatedAt: '2026-08-01T00:00:00.000Z',
-    expiresAt: '2027-08-01T00:00:00.000Z',
-    status: 'active',
-  },
-];
+function hashSecret(password: string, saltHex?: string): string {
+  const salt = saltHex || crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPasswordAgainstHash(password: string, storedHash: string): boolean {
+  const [salt, expectedHex] = storedHash.split(':');
+  if (!salt || !expectedHex) return false;
+  try {
+    const actualBuf = crypto.scryptSync(password, salt, 64);
+    const expectedBuf = Buffer.from(expectedHex, 'hex');
+    if (actualBuf.length !== expectedBuf.length) return false;
+    return crypto.timingSafeEqual(actualBuf, expectedBuf);
+  } catch {
+    return false;
+  }
+}
+
+function verifyTimingSafeString(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+function getAdminAuthSource(): { configured: boolean; source: 'env' | 'bootstrap' | 'unconfigured' } {
+  if (isUnsetSentinel(process.env.ADMIN_PASSWORD)) {
+    return { configured: true, source: 'env' };
+  }
+  if (sovereignStore.getState().adminPasswordHash) {
+    return { configured: true, source: 'bootstrap' };
+  }
+  return { configured: false, source: 'unconfigured' };
+}
+
+function verifyAdminPassword(candidate: string): boolean {
+  if (!candidate) return false;
+  const envPass = isUnsetSentinel(process.env.ADMIN_PASSWORD);
+  if (envPass) {
+    return verifyTimingSafeString(candidate, envPass);
+  }
+  const storedHash = sovereignStore.getState().adminPasswordHash;
+  if (storedHash) {
+    return verifyPasswordAgainstHash(candidate, storedHash);
+  }
+  return false;
+}
+
+function issueAdminToken(): string {
+  const exp = Date.now() + 12 * 3600 * 1000;
+  const payload = Buffer.from(JSON.stringify({ role: 'admin', exp })).toString('base64url');
+  const sig = crypto.createHmac('sha256', ADMIN_SESSION_SECRET).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyAdminToken(token: string): boolean {
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  const [payload, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', ADMIN_SESSION_SECRET).update(payload).digest('base64url');
+  if (!verifyTimingSafeString(sig, expectedSig)) return false;
+  try {
+    const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf-8'));
+    return decoded?.role === 'admin' && typeof decoded?.exp === 'number' && decoded.exp > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+// Persistent State References (backed by sovereignStore -> .sovereign-data/store.json)
+const featureFlags = sovereignStore.getState().featureFlags;
+const requestStats = sovereignStore.getState().stats;
+const pendingPayments: PaymentRecord[] = sovereignStore.getState().pendingPayments;
+const subscribers: SubscriberRecord[] = sovereignStore.getState().subscribers;
 
 // Rate Limiting Middleware
 const requestTracker = new Map<string, { count: number; resetTime: number }>();
@@ -118,13 +186,69 @@ function apiRateLimiter(maxRequests = 120, windowMs = 60 * 1000) {
   };
 }
 
-app.use('/api/gemini/', apiRateLimiter(120, 60 * 1000));
+function planQuotaMiddleware(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (req.method !== 'POST') return next();
+  const hasKey = !!getConfiguredGeminiApiKey();
+  const status = sovereignStore.getPlanStatus(hasKey);
 
-// Lazy initializer for GoogleGenAI
+  if (status.usage.requestsUsed >= status.currentPlan.dailyRequestLimit && status.appMode === 'production') {
+    return res.status(429).json({
+      error: `Đã đạt hạn mức ${status.currentPlan.dailyRequestLimit} lượt gọi AI/ngày của gói ${status.currentPlan.name}. Vui lòng nâng cấp gói hoặc chuyển sang chế độ Demo để thử nghiệm.`,
+      isQuotaExceeded: true,
+      quotaExceeded: true,
+      plan: status.currentPlan,
+      usage: status.usage,
+    });
+  }
+
+  const state = sovereignStore.getState();
+  state.subscription.usage.requestsUsed += 1;
+  res.on('finish', () => {
+    sovereignStore.save();
+  });
+  next();
+}
+
+app.use('/api/gemini/', apiRateLimiter(120, 60 * 1000), planQuotaMiddleware);
+app.use('/api/gateway', planQuotaMiddleware);
+app.use('/api/google-studio/generate', planQuotaMiddleware);
+app.use('/api/agents/create', planQuotaMiddleware);
+app.use('/api/rag/', planQuotaMiddleware);
+app.use('/api/runway/', planQuotaMiddleware);
+app.use('/api/search', planQuotaMiddleware);
+
+// Timeout & Lazy Initializer for GoogleGenAI
+function withTimeout<T>(promise: Promise<T>, ms = GEMINI_TIMEOUT_MS, label = 'AI Request'): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const timeoutErr: any = new Error(`${label} vượt quá thời gian chờ (${Math.round(ms / 1000)}s). Vui lòng thử lại.`);
+      timeoutErr.status = 504;
+      timeoutErr.isTimeout = true;
+      reject(timeoutErr);
+    }, ms);
+
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 function getGenAI() {
-  const apiKey = customApiKey || process.env.GEMINI_API_KEY;
+  const apiKey = getConfiguredGeminiApiKey();
   if (!apiKey) {
-    throw new Error('GEMINI_API_KEY chưa được cấu hình. Vui lòng cập nhật API Key trong Admin Dashboard hoặc biến môi trường!');
+    const missingErr: any = new Error(
+      'GEMINI_API_KEY chưa được cấu hình trong biến môi trường máy chủ (.env).'
+    );
+    missingErr.status = 503;
+    missingErr.missingApiKey = true;
+    throw missingErr;
   }
   return new GoogleGenAI({
     apiKey,
@@ -138,18 +262,164 @@ function getGenAI() {
 
 // Comprehensive Health Check Endpoints for Cloud Run & Ingress Probes
 app.get(['/api/health', '/health', '/healthz', '/ready', '/live'], (req, res) => {
-  const hasKey = !!(customApiKey || process.env.GEMINI_API_KEY);
+  const hasKey = !!getConfiguredGeminiApiKey();
+  const planStatus = sovereignStore.getPlanStatus(hasKey);
   res.status(200).json({
     status: 'ok',
-    domain: 'https://sovereig.ai.studio/',
-    devUrl: 'https://ais-dev-vhth6irgecymdwblrmr4oe-242634554274.asia-southeast1.run.app',
-    sharedUrl: 'https://ais-pre-vhth6irgecymdwblrmr4oe-242634554274.asia-southeast1.run.app',
+    domain: process.env.VITE_APP_DOMAIN || 'https://sovereig.ai.studio/',
+    devUrl: process.env.VITE_CLOUD_DEV_URL || 'https://ais-dev-vhth6irgecymdwblrmr4oe-242634554274.asia-southeast1.run.app/',
+    sharedUrl: process.env.VITE_CLOUD_SHARED_URL || 'https://ais-pre-vhth6irgecymdwblrmr4oe-242634554274.asia-southeast1.run.app/',
+    viteAppMode: process.env.VITE_APP_MODE || 'auto',
     uptime: process.uptime(),
     timestamp: new Date().toISOString(),
     port: PORT,
     apiKeyConfigured: hasKey,
     hasApiKey: hasKey,
+    appMode: planStatus.appMode,
+    appModeLockedByEnv: planStatus.appModeLockedByEnv,
+    plan: planStatus.currentPlan,
+    usage: planStatus.usage,
+    projectsCount: planStatus.usage.projectsSaved,
   });
+});
+
+// Usage Plans, Quotas & Mode Endpoints
+app.get('/api/plans/status', (req, res) => {
+  const hasKey = !!getConfiguredGeminiApiKey();
+  return res.json(sovereignStore.getPlanStatus(hasKey));
+});
+
+app.post('/api/plans/activate', (req, res) => {
+  const { planId, licenseKey } = req.body || {};
+  const result = sovereignStore.activatePlan(planId as PlanId, licenseKey);
+  if (!result.ok) {
+    return res.status(result.statusCode || 400).json({ error: result.error });
+  }
+  const hasKey = !!getConfiguredGeminiApiKey();
+  return res.json({
+    success: true,
+    message: `Đã kích hoạt gói ${planId} thành công và lưu bền vững.`,
+    ...sovereignStore.getPlanStatus(hasKey),
+  });
+});
+
+app.post('/api/app/mode', (req, res) => {
+  const hasKey = !!getConfiguredGeminiApiKey();
+  const current = sovereignStore.getPlanStatus(hasKey);
+  if (current.appModeLockedByEnv) {
+    return res.status(409).json({
+      error: 'Chế độ ứng dụng đang được cố định bởi biến môi trường SOVEREIGN_APP_MODE.',
+      ...current,
+    });
+  }
+  const nextMode: AppMode = req.body?.mode === 'production' ? 'production' : 'demo';
+  if (nextMode === 'production' && !hasKey) {
+    return res.status(400).json({
+      error: 'Không thể bật chế độ Production khi chưa cấu hình GEMINI_API_KEY trong biến môi trường.',
+      ...current,
+    });
+  }
+  sovereignStore.setAppMode(nextMode);
+  return res.json({
+    success: true,
+    ...sovereignStore.getPlanStatus(hasKey),
+  });
+});
+
+// Persistent Saved User Projects CRUD + Safe Export (.zip / single-file bundle)
+app.get('/api/projects', (req, res) => {
+  const projects = sovereignStore.getState().projects;
+  res.json({
+    projects,
+    total: projects.length,
+  });
+});
+
+app.post('/api/projects', (req, res) => {
+  const { id, name, description, sourceTab, files } = req.body || {};
+  const result = sovereignStore.saveProject({ id, name, description, sourceTab, files });
+  if (!result.ok) {
+    return res.status(result.statusCode || 400).json({ error: result.error });
+  }
+  return res.status(201).json({
+    success: true,
+    message: `Đã lưu dự án "${result.project?.name}" (${result.project?.files.length} tệp) vào bộ nhớ bền vững.`,
+    project: result.project,
+  });
+});
+
+app.delete('/api/projects/:id', (req, res) => {
+  const deleted = sovereignStore.deleteProject(req.params.id);
+  if (!deleted) {
+    return res.status(404).json({ error: 'Không tìm thấy dự án cần xóa.' });
+  }
+  return res.json({ success: true, message: 'Đã xóa dự án khỏi bộ nhớ bền vững.' });
+});
+
+app.get('/api/projects/:id/export-zip', async (req, res) => {
+  try {
+    const project = sovereignStore.getProject(req.params.id);
+    if (!project) {
+      return res.status(404).json({ error: 'Không tìm thấy dự án để xuất ZIP.' });
+    }
+    const JSZip = (await import('jszip')).default;
+    const zip = new JSZip();
+
+    for (const file of project.files) {
+      const safePath = sovereignStore.sanitizeRelativeFilePath(file.path);
+      if (safePath && file.content.trim().length > 0) {
+        zip.file(safePath, file.content);
+      }
+    }
+
+    if (!project.files.some((f) => f.path.toLowerCase() === 'readme.md')) {
+      const fileListMd = project.files.map((f) => `- \`${f.path}\` (${f.sizeBytes} bytes)`).join('\n');
+      zip.file(
+        'README.md',
+        `# ${project.name}\n\n${project.description}\n\n## Cấu trúc tệp\n${fileListMd}\n\n## Hướng dẫn chạy\nMở \`index.html\` trực tiếp trên trình duyệt hoặc chạy static server (ví dụ \`npx serve .\`).\n`
+      );
+    }
+
+    const buffer = await zip.generateAsync({
+      type: 'nodebuffer',
+      compression: 'DEFLATE',
+      compressionOptions: { level: 6 },
+    });
+
+    sovereignStore.recordExport();
+    const filename = `${project.slug || 'sovereign-app'}-${new Date().toISOString().slice(0, 10)}.zip`;
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Length', buffer.length);
+    return res.send(buffer);
+  } catch (err: any) {
+    return res.status(500).json({ error: 'Lỗi đóng gói dự án ZIP: ' + (err?.message || err) });
+  }
+});
+
+app.get('/api/projects/:id/export-bundle', (req, res) => {
+  const project = sovereignStore.getProject(req.params.id);
+  if (!project) {
+    return res.status(404).json({ error: 'Không tìm thấy dự án để xuất mã nguồn.' });
+  }
+
+  sovereignStore.recordExport();
+  const format = String(req.query.format || 'txt').toLowerCase();
+  const filenameBase = `${project.slug || 'sovereign-app'}-${new Date().toISOString().slice(0, 10)}`;
+
+  if (format === 'json') {
+    res.setHeader('Content-Disposition', `attachment; filename="${filenameBase}.json"`);
+    return res.json(project);
+  }
+
+  const content = project.files
+    .map((f) => `================================================================================\nFILE: ${f.path} (${f.sizeBytes} bytes)\n================================================================================\n${f.content}\n`)
+    .join('\n');
+
+  const header = `PROJECT: ${project.name}\nDESCRIPTION: ${project.description}\nFILES: ${project.files.length}\nUPDATED: ${project.updatedAt}\n\n`;
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${filenameBase}.txt"`);
+  return res.send(`${header}${content}`);
 });
 
 // Public Feature Flags endpoint
@@ -164,7 +434,7 @@ app.get('/api/gateway/pricing', (req, res) => {
   res.json({
     models: MODEL_PRICING,
     configuredKeys: {
-      gemini: !!process.env.GEMINI_API_KEY,
+      gemini: !!getConfiguredGeminiApiKey(),
       together: !!process.env.TOGETHER_API_KEY,
       anthropic: !!process.env.ANTHROPIC_API_KEY,
       openai: !!process.env.OPENAI_API_KEY,
@@ -179,44 +449,134 @@ app.post('/api/gateway', async (req, res) => {
       return res.status(400).json({ error: 'Prompt or image is required' });
     }
 
-    const result = await aiRouter({
-      prompt: prompt || 'Analyze this provided image in detail.',
-      image,
-      taskType,
-      stream: false,
-      keys: {
-        gemini: customApiKey || process.env.GEMINI_API_KEY,
-        together: process.env.TOGETHER_API_KEY,
-        anthropic: process.env.ANTHROPIC_API_KEY,
-        openai: process.env.OPENAI_API_KEY,
-      },
-    });
+    const result = await withTimeout(
+      aiRouter({
+        prompt: prompt || 'Analyze this provided image in detail.',
+        image,
+        taskType,
+        stream: false,
+        keys: {
+          gemini: getConfiguredGeminiApiKey(),
+          together: process.env.TOGETHER_API_KEY,
+          anthropic: process.env.ANTHROPIC_API_KEY,
+          openai: process.env.OPENAI_API_KEY,
+        },
+      }),
+      GEMINI_TIMEOUT_MS,
+      'AI Gateway'
+    );
 
     return res.json(result);
   } catch (err: any) {
-    return res.status(500).json({ error: err.message || 'AI Gateway Error' });
+    const status = err?.status || (err?.message?.includes('not configured') ? 503 : 500);
+    return res.status(status).json({ error: err.message || 'AI Gateway Error', isTimeout: !!err?.isTimeout });
   }
 });
 
-app.get('/api/export/full-source-zip', async (req, res) => {
+const EXCLUDED_EXPORT_DIRS = new Set(['node_modules', '.git', 'dist', '.next', '.aistudio', '.vite', '__pycache__', '.pytest_cache', '.sovereign-data']);
+const BINARY_ASSET_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.bmp', '.woff', '.woff2', '.ttf', '.eot', '.mp4', '.mp3', '.wav', '.zip', '.tar', '.gz', '.pdf']);
+
+function isExcludedExportEntry(name: string, isDir: boolean): boolean {
+  if (isDir) return EXCLUDED_EXPORT_DIRS.has(name);
+  if (name === '.DS_Store' || name === 'Thumbs.db') return true;
+  if (name.startsWith('.env') && name !== '.env.example') return true;
+  return false;
+}
+
+type ExportScope = 'all' | 'frontend_server' | 'backend' | 'config';
+type ExportFileGroup = 'frontend' | 'server' | 'backend' | 'config';
+
+function normalizeExportScope(rawScope: unknown): ExportScope {
+  const value = String(rawScope || 'all').toLowerCase();
+  if (value === 'frontend_server' || value === 'backend' || value === 'config') {
+    return value;
+  }
+  return 'all';
+}
+
+function classifyExportGroup(relPath: string): ExportFileGroup {
+  if (relPath.startsWith('backend/')) return 'backend';
+  if (relPath.startsWith('src/') || relPath === 'index.html' || relPath.startsWith('public/')) return 'frontend';
+  if (relPath === 'server.ts' || relPath === 'gateway.js' || relPath === 'main.cjs') return 'server';
+  return 'config';
+}
+
+function matchesExportScope(relPath: string, group: ExportFileGroup, scope: ExportScope): boolean {
+  if (scope === 'all') return true;
+  if (scope === 'frontend_server') return group === 'frontend' || group === 'server';
+  if (scope === 'backend') return group === 'backend' || relPath === 'Dockerfile' || relPath === 'docker-compose.yml';
+  if (scope === 'config') return group === 'config';
+  return true;
+}
+
+function collectSourceFiles(rootDir: string, scope: ExportScope = 'all') {
+  const textFiles: Array<{ path: string; content: string; lines: number; bytes: number; ext: string; group: ExportFileGroup }> = [];
+  const binaryAssets: Array<{ path: string; bytes: number; ext: string; group: ExportFileGroup }> = [];
+
+  const walk = (dirPath: string) => {
+    const entries = fs.readdirSync(dirPath, { withFileTypes: true })
+      .sort((a, b) => {
+        if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? 1 : -1;
+        return a.name.localeCompare(b.name);
+      });
+
+    for (const entry of entries) {
+      if (isExcludedExportEntry(entry.name, entry.isDirectory())) continue;
+      const fullPath = path.join(dirPath, entry.name);
+      const relPath = path.relative(rootDir, fullPath).replace(/\\/g, '/');
+
+      if (entry.isDirectory()) {
+        walk(fullPath);
+      } else if (entry.isFile()) {
+        const group = classifyExportGroup(relPath);
+        if (!matchesExportScope(relPath, group, scope)) continue;
+
+        const ext = path.extname(entry.name).toLowerCase();
+        try {
+          const stat = fs.statSync(fullPath);
+          if (BINARY_ASSET_EXTENSIONS.has(ext) || entry.name === 'bun.lock') {
+            binaryAssets.push({ path: relPath, bytes: stat.size, ext: ext || 'lock', group });
+          } else {
+            const content = fs.readFileSync(fullPath, 'utf-8');
+            const lines = content.length === 0 ? 0 : content.split('\n').length;
+            textFiles.push({ path: relPath, content, lines, bytes: stat.size, ext: ext.replace(/^\./, '') || 'txt', group });
+          }
+        } catch (readErr) {
+          console.warn(`Could not read file for export: ${fullPath}`);
+        }
+      }
+    }
+  };
+
+  walk(rootDir);
+  return { textFiles, binaryAssets };
+}
+
+app.get(['/api/export/full-source-zip', '/api/export-project-zip'], async (req, res) => {
   try {
+    const scope = normalizeExportScope(req.query.scope);
     const JSZip = (await import('jszip')).default;
     const zip = new JSZip();
+    const rootDir = process.cwd();
 
     // Helper recursive directory reader
     const addDirToZip = (dirPath: string, zipFolder: any) => {
       const entries = fs.readdirSync(dirPath, { withFileTypes: true });
       for (const entry of entries) {
-        const fullPath = path.join(dirPath, entry.name);
-        // Exclude heavy/generated folders
-        if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === 'dist' || entry.name === '.next') {
+        if (isExcludedExportEntry(entry.name, entry.isDirectory())) {
           continue;
         }
+        const fullPath = path.join(dirPath, entry.name);
 
         if (entry.isDirectory()) {
           const subFolder = zipFolder.folder(entry.name);
           addDirToZip(fullPath, subFolder);
         } else if (entry.isFile()) {
+          const relPath = path.relative(rootDir, fullPath).replace(/\\/g, '/');
+          const group = classifyExportGroup(relPath);
+          if (!matchesExportScope(relPath, group, scope)) {
+            continue;
+          }
           try {
             const fileData = fs.readFileSync(fullPath);
             zipFolder.file(entry.name, fileData);
@@ -227,7 +587,7 @@ app.get('/api/export/full-source-zip', async (req, res) => {
       }
     };
 
-    addDirToZip(process.cwd(), zip);
+    addDirToZip(rootDir, zip);
 
     const zipBuffer = await zip.generateAsync({
       type: 'nodebuffer',
@@ -235,7 +595,9 @@ app.get('/api/export/full-source-zip', async (req, res) => {
       compressionOptions: { level: 6 },
     });
 
-    const filename = `SOVEREIGN_AI_FULL_APP_${new Date().toISOString().slice(0, 10)}.zip`;
+    sovereignStore.recordExport();
+    const scopeSuffix = scope === 'all' ? 'FULL_APP' : scope.toUpperCase();
+    const filename = `SOVEREIGN_AI_${scopeSuffix}_${new Date().toISOString().slice(0, 10)}.zip`;
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Content-Length', zipBuffer.length);
@@ -243,6 +605,107 @@ app.get('/api/export/full-source-zip', async (req, res) => {
   } catch (err: any) {
     console.error('Export zip error:', err);
     return res.status(500).json({ error: 'Lỗi nén trọn bộ mã nguồn: ' + (err?.message || err) });
+  }
+});
+
+app.get('/api/export/full-source-bundle', (req, res) => {
+  try {
+    const format = String(req.query.format || 'txt').toLowerCase();
+    const scope = normalizeExportScope(req.query.scope);
+    const isDownload = req.query.download === 'true';
+    const dateTag = new Date().toISOString().slice(0, 10);
+    const scopeSuffix = scope === 'all' ? 'FULL_SOURCE' : `${scope.toUpperCase()}_SOURCE`;
+    const { textFiles, binaryAssets } = collectSourceFiles(process.cwd(), scope);
+    if (isDownload) {
+      sovereignStore.recordExport();
+    }
+    const totalLines = textFiles.reduce((sum, f) => sum + f.lines, 0);
+    const totalBytes = textFiles.reduce((sum, f) => sum + f.bytes, 0);
+
+    if (format === 'json') {
+      const payload = {
+        appName: 'Sovereign AI Studio (sovereig.ai.studio)',
+        exportedAt: new Date().toISOString(),
+        scope,
+        totalSourceFiles: textFiles.length,
+        totalLines,
+        totalBytes,
+        binaryAssets,
+        files: textFiles,
+      };
+      if (isDownload) {
+        const filename = `SOVEREIGN_AI_${scopeSuffix}_${dateTag}.json`;
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      }
+      return res.json(payload);
+    }
+
+    if (format === 'md' || format === 'markdown') {
+      const header = [
+        `# SOVEREIGN AI STUDIO — MÃ NGUỒN GỐC TRỌN FILE`,
+        `- Scope: ${scope}`,
+        `- Exported at: ${new Date().toISOString()}`,
+        `- Total source files: ${textFiles.length}`,
+        `- Total lines: ${totalLines}`,
+        `- Total size: ${(totalBytes / 1024).toFixed(1)} KB`,
+        '',
+        '## Danh sách file mã nguồn',
+        ...textFiles.map((f) => `- \`${f.path}\` (${f.lines} lines)`),
+        '',
+        binaryAssets.length > 0 ? '## Tài nguyên nhị phân & lockfile (có sẵn trong bản .ZIP)' : '',
+        ...binaryAssets.map((a) => `- \`${a.path}\` (${(a.bytes / 1024).toFixed(1)} KB)`),
+        '',
+      ].filter(Boolean).join('\n');
+
+      const body = textFiles.map((f) => {
+        const fence = f.content.includes('```') ? '````' : '```';
+        return `## FILE: ${f.path}\n${fence}${f.ext}\n${f.content}\n${fence}\n`;
+      }).join('\n');
+
+      const output = `${header}\n${body}`;
+      const filename = `SOVEREIGN_AI_${scopeSuffix}_${dateTag}.md`;
+      res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+      if (isDownload) {
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      }
+      return res.send(output);
+    }
+
+    // Default: plain text single-file full source bundle (.txt)
+    const treeSummary = textFiles.map((f) => `  - ${f.path} (${f.lines} lines, ${f.bytes} bytes)`).join('\n');
+    const assetSummary = binaryAssets.map((a) => `  - ${a.path} (${a.bytes} bytes)`).join('\n');
+    const header = [
+      '================================================================================',
+      'SOVEREIGN AI STUDIO (sovereig.ai.studio) — MÃ NGUỒN GỐC TRỌN FILE',
+      `Scope       : ${scope}`,
+      `Exported At : ${new Date().toISOString()}`,
+      `Source Files: ${textFiles.length} files | ${totalLines} lines | ${(totalBytes / 1024).toFixed(1)} KB`,
+      '================================================================================',
+      '',
+      '[CÂY THƯ MỤC MÃ NGUỒN]',
+      treeSummary,
+      '',
+      binaryAssets.length > 0 ? `[TÀI NGUYÊN NHỊ PHÂN / LOCKFILE (ĐẦY ĐỦ TRONG FILE .ZIP)]\n${assetSummary}\n` : '',
+    ].join('\n');
+
+    const body = textFiles.map((f) => [
+      '================================================================================',
+      `FILE: ${f.path} (${f.lines} lines | ${f.bytes} bytes)`,
+      '================================================================================',
+      f.content,
+      '',
+    ].join('\n')).join('\n');
+
+    const output = `${header}\n${body}`;
+    const filename = `SOVEREIGN_AI_${scopeSuffix}_${dateTag}.txt`;
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    if (isDownload) {
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    }
+    return res.send(output);
+  } catch (err: any) {
+    console.error('Export bundle error:', err);
+    return res.status(500).json({ error: 'Lỗi xuất trọn file mã nguồn: ' + (err?.message || err) });
   }
 });
 
@@ -258,27 +721,31 @@ app.post('/api/gateway/stream', async (req, res) => {
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
 
-    const result = await aiRouter({
-      prompt: prompt || 'Analyze this provided image in detail.',
-      image,
-      taskType,
-      stream: true,
-      onChunk: (chunk) => {
-        res.write(`data: ${JSON.stringify({ type: 'chunk', text: chunk })}\n\n`);
-      },
-      keys: {
-        gemini: customApiKey || process.env.GEMINI_API_KEY,
-        together: process.env.TOGETHER_API_KEY,
-        anthropic: process.env.ANTHROPIC_API_KEY,
-        openai: process.env.OPENAI_API_KEY,
-      },
-    });
+    const result = await withTimeout(
+      aiRouter({
+        prompt: prompt || 'Analyze this provided image in detail.',
+        image,
+        taskType,
+        stream: true,
+        onChunk: (chunk) => {
+          res.write(`data: ${JSON.stringify({ type: 'chunk', text: chunk })}\n\n`);
+        },
+        keys: {
+          gemini: getConfiguredGeminiApiKey(),
+          together: process.env.TOGETHER_API_KEY,
+          anthropic: process.env.ANTHROPIC_API_KEY,
+          openai: process.env.OPENAI_API_KEY,
+        },
+      }),
+      GEMINI_TIMEOUT_MS,
+      'AI Gateway Stream'
+    );
 
     res.write(`data: ${JSON.stringify({ type: 'done', result })}\n\n`);
     res.end();
   } catch (err: any) {
     if (!res.headersSent) {
-      return res.status(500).json({ error: err.message || 'AI Gateway Stream Error' });
+      return res.status(err?.status || 500).json({ error: err.message || 'AI Gateway Stream Error' });
     }
     res.write(`data: ${JSON.stringify({ type: 'error', error: err.message })}\n\n`);
     res.end();
@@ -287,22 +754,62 @@ app.post('/api/gateway/stream', async (req, res) => {
 
 // Admin Auth Middleware check
 function checkAdminAuth(req: express.Request, res: express.Response, next: express.NextFunction) {
-  const authHeader = req.headers.authorization;
-  const passHeader = req.headers['x-admin-password'];
+  const authStatus = getAdminAuthSource();
+  if (!authStatus.configured) {
+    return res.status(503).json({
+      error: 'Mật khẩu quản trị chưa được thiết lập. Hãy đặt biến môi trường ADMIN_PASSWORD hoặc gọi /api/admin/bootstrap.',
+      requiresBootstrap: true,
+    });
+  }
 
-  if (passHeader === ADMIN_PASSWORD || (authHeader && authHeader.includes('NghiVy2023-@Duyen1608'))) {
+  const authHeader = req.headers.authorization || '';
+  const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const passHeader = typeof req.headers['x-admin-password'] === 'string' ? req.headers['x-admin-password'] : '';
+
+  if ((bearerToken && verifyAdminToken(bearerToken)) || (passHeader && verifyAdminPassword(passHeader))) {
     return next();
   }
-  return res.status(401).json({ error: 'Không có quyền truy cập Admin! Mật khẩu không chính xác.' });
+  return res.status(401).json({ error: 'Không có quyền truy cập Admin! Thông tin xác thực không hợp lệ.' });
 }
 
 // Admin API Routes
+app.get('/api/admin/status', (req, res) => {
+  res.json(getAdminAuthSource());
+});
+
+app.post('/api/admin/bootstrap', (req, res) => {
+  const authStatus = getAdminAuthSource();
+  if (authStatus.configured) {
+    return res.status(409).json({
+      error: 'Admin đã được cấu hình sẵn. Không thể thiết lập lại qua bootstrap.',
+    });
+  }
+  const password = String(req.body?.password || '').trim();
+  if (password.length < 10) {
+    return res.status(400).json({ error: 'Mật khẩu quản trị phải có tối thiểu 10 ký tự.' });
+  }
+  sovereignStore.getState().adminPasswordHash = hashSecret(password);
+  sovereignStore.save();
+  return res.status(201).json({
+    success: true,
+    token: issueAdminToken(),
+    message: 'Đã thiết lập mật khẩu quản trị ban đầu thành công!',
+  });
+});
+
 app.post('/api/admin/login', (req, res) => {
-  const { password } = req.body;
-  if (password === ADMIN_PASSWORD) {
+  const authStatus = getAdminAuthSource();
+  if (!authStatus.configured) {
+    return res.status(503).json({
+      error: 'ADMIN_PASSWORD chưa được cấu hình trong biến môi trường hoặc bootstrap.',
+      requiresBootstrap: true,
+    });
+  }
+  const password = String(req.body?.password || '');
+  if (verifyAdminPassword(password)) {
     return res.json({
       success: true,
-      token: 'admin-token-NghiVy2023-@Duyen1608',
+      token: issueAdminToken(),
       message: 'Đăng nhập Admin thành công!',
     });
   }
@@ -310,33 +817,44 @@ app.post('/api/admin/login', (req, res) => {
 });
 
 app.get('/api/admin/config', checkAdminAuth, (req, res) => {
-  const effectiveKey = customApiKey || process.env.GEMINI_API_KEY || '';
-  const maskedKey = effectiveKey ? `${effectiveKey.slice(0, 6)}...${effectiveKey.slice(-4)}` : 'Chưa cấu hình';
+  const effectiveKey = getConfiguredGeminiApiKey();
+  const maskedKey = effectiveKey ? `${effectiveKey.slice(0, 6)}...${effectiveKey.slice(-4)}` : 'Chưa cấu hình trong biến môi trường';
+  const planStatus = sovereignStore.getPlanStatus(!!effectiveKey);
 
   res.json({
-    customApiKeySet: !!customApiKey,
+    envApiKeyConfigured: !!effectiveKey,
     maskedKey,
+    appMode: planStatus.appMode,
+    appModeLockedByEnv: planStatus.appModeLockedByEnv,
     featureFlags,
     stats: requestStats,
+    plan: planStatus.currentPlan,
+    usage: planStatus.usage,
   });
 });
 
 app.post('/api/admin/config', checkAdminAuth, (req, res) => {
-  const { apiKey, newFeatureFlags } = req.body;
-
-  if (typeof apiKey === 'string') {
-    customApiKey = apiKey.trim();
-  }
+  const { newFeatureFlags, appMode } = req.body || {};
 
   if (newFeatureFlags && typeof newFeatureFlags === 'object') {
-    featureFlags = { ...featureFlags, ...newFeatureFlags };
+    Object.assign(featureFlags, newFeatureFlags);
   }
+
+  if (appMode === 'demo' || appMode === 'production') {
+    const modeInfo = sovereignStore.getEffectiveAppMode(!!getConfiguredGeminiApiKey());
+    if (!modeInfo.lockedByEnv) {
+      sovereignStore.setAppMode(appMode);
+    }
+  }
+
+  sovereignStore.save();
 
   res.json({
     success: true,
     message: 'Đã cập nhật cấu hình hệ thống Admin thành công!',
-    customApiKeySet: !!customApiKey,
+    envApiKeyConfigured: !!getConfiguredGeminiApiKey(),
     featureFlags,
+    appMode: sovereignStore.getEffectiveAppMode(!!getConfiguredGeminiApiKey()).mode,
   });
 });
 
@@ -355,7 +873,7 @@ app.post('/api/admin/payments/action', checkAdminAuth, (req, res) => {
   if (action === 'approve') {
     payment.status = 'approved';
     const cleanPlan = payment.planId.toUpperCase();
-    const licenseKey = `GSTUDIO-${cleanPlan}-2026-VIP-${Math.floor(1000 + Math.random() * 9000)}`;
+    const licenseKey = `GSTUDIO-${cleanPlan}-2026-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     payment.generatedLicenseKey = licenseKey;
 
     subscribers.push({
@@ -370,6 +888,8 @@ app.post('/api/admin/payments/action', checkAdminAuth, (req, res) => {
       status: 'active',
     });
 
+    sovereignStore.save();
+
     return res.json({
       success: true,
       message: `Đã duyệt thanh toán và kích hoạt gói ${payment.planName}. Mã kích hoạt: ${licenseKey}`,
@@ -378,6 +898,7 @@ app.post('/api/admin/payments/action', checkAdminAuth, (req, res) => {
     });
   } else if (action === 'reject') {
     payment.status = 'rejected';
+    sovereignStore.save();
     return res.json({
       success: true,
       message: 'Đã từ chối giao dịch thanh toán này.',
@@ -393,20 +914,22 @@ app.get('/api/admin/subscribers', checkAdminAuth, (req, res) => {
 });
 
 app.post('/api/admin/subscribers/create', checkAdminAuth, (req, res) => {
-  const { username, userEmail, planId, planName, durationDays = 30 } = req.body;
+  const { username, userEmail, planId = 'pro', planName, durationDays = 30 } = req.body;
 
   if (!username) {
     return res.status(400).json({ error: 'Tên người dùng là bắt buộc' });
   }
 
-  const cleanPlan = (planId || 'pro').toUpperCase();
-  const licenseKey = `GSTUDIO-${cleanPlan}-2026-VIP-${Math.floor(1000 + Math.random() * 9000)}`;
+  const normalizedPlan: PlanId =
+    planId === 'enterprise' ? 'enterprise' : planId === 'starter' ? 'starter' : 'pro';
+  const cleanPlan = normalizedPlan.toUpperCase();
+  const licenseKey = `GSTUDIO-${cleanPlan}-2026-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
   const newSub: SubscriberRecord = {
     id: `sub-${Date.now()}`,
     username,
     userEmail: userEmail || `${username}@gmail.com`,
-    planId: planId || 'pro',
+    planId: normalizedPlan,
     planName: planName || 'Gói Pro Developer',
     licenseKey,
     activatedAt: new Date().toISOString(),
@@ -415,6 +938,7 @@ app.post('/api/admin/subscribers/create', checkAdminAuth, (req, res) => {
   };
 
   subscribers.push(newSub);
+  sovereignStore.save();
 
   res.json({
     success: true,
@@ -425,26 +949,30 @@ app.post('/api/admin/subscribers/create', checkAdminAuth, (req, res) => {
 
 // Subscriber Payment Submission Route
 app.post('/api/subscriber/submit-payment', (req, res) => {
-  const { username, userEmail, planId, planName, amount, transactionCode, note } = req.body;
+  const { username, userEmail, planId = 'pro', planName, amount, transactionCode, note } = req.body;
 
   if (!transactionCode || !username) {
     return res.status(400).json({ error: 'Vui lòng điền Tên người dùng và Mã giao dịch / Nội dung CK!' });
   }
 
+  const normalizedPlan: PlanId =
+    planId === 'enterprise' ? 'enterprise' : planId === 'starter' ? 'starter' : 'pro';
+
   const newPayment: PaymentRecord = {
     id: `pay-${Date.now()}`,
     username,
     userEmail: userEmail || `${username}@gmail.com`,
-    planId: planId || 'pro',
+    planId: normalizedPlan,
     planName: planName || 'Gói Dịch Vụ AI',
     amount: amount || '599.000 VNĐ',
     transactionCode,
-    note: note || `Thanh toán chuyển khoản ${planId}`,
+    note: note || `Thanh toán chuyển khoản ${normalizedPlan}`,
     timestamp: new Date().toISOString(),
     status: 'pending',
   };
 
   pendingPayments.unshift(newPayment);
+  sovereignStore.save();
 
   res.json({
     success: true,
@@ -522,15 +1050,18 @@ app.get('/api/hermes/status', (req, res) => {
   });
 });
 
+const initialVpsHost = isUnsetSentinel(process.env.VPS_HOST);
+const initialVpsPort = process.env.VPS_PORT ? parseInt(process.env.VPS_PORT, 10) : 8443;
+
 let userVpsConfig = {
-  vpsHost: 'vps.my-private-server.com',
-  vpsPort: 8443,
-  apiToken: 'vps-sec-token-2026-x99',
+  vpsHost: initialVpsHost,
+  vpsPort: Number.isFinite(initialVpsPort) && initialVpsPort > 0 ? initialVpsPort : 8443,
+  apiToken: isUnsetSentinel(process.env.VPS_API_TOKEN),
   protocol: 'wss' as const,
-  connected: true,
+  connected: !!initialVpsHost,
   lastPing: Date.now(),
-  cpuUsage: 14.2,
-  ramUsage: 38.6,
+  cpuUsage: 0,
+  ramUsage: 0,
 };
 
 // VPS Status & Config Endpoints
@@ -1872,13 +2403,16 @@ app.post('/api/runway/act-one', async (req, res) => {
 
 
 app.get('/api/vps/status', (req, res) => {
+  const { apiToken: _secretToken, ...safeConfig } = userVpsConfig;
   res.json({
-    config: userVpsConfig,
-    activeConnection: true,
-    latencyMs: Math.floor(15 + Math.random() * 25),
-    dockerContainersRunning: ['gemini-pip-stream-proxy', 'webrtc-signaling-node', 'context-memory-redis'],
-    cpuUsage: (12 + Math.random() * 8).toFixed(1),
-    ramUsage: (35 + Math.random() * 5).toFixed(1),
+    config: { ...safeConfig, hasApiToken: !!_secretToken },
+    activeConnection: userVpsConfig.connected,
+    latencyMs: userVpsConfig.connected ? 18 : 0,
+    dockerContainersRunning: userVpsConfig.connected
+      ? ['gemini-pip-stream-proxy', 'webrtc-signaling-node', 'context-memory-redis']
+      : [],
+    cpuUsage: userVpsConfig.cpuUsage,
+    ramUsage: userVpsConfig.ramUsage,
   });
 });
 
@@ -1898,10 +2432,11 @@ app.post('/api/vps/config', (req, res) => {
     lastPing: Date.now(),
   };
 
+  const { apiToken: _secretToken, ...safeConfig } = userVpsConfig;
   return res.json({
     success: true,
-    message: `Đã kết nối thành công tới hạ tầng VPS cá nhân: ${userVpsConfig.protocol}://${userVpsConfig.vpsHost}:${userVpsConfig.vpsPort}`,
-    config: userVpsConfig,
+    message: `Đã kết nối thành công tới hạ tầng VPS: ${userVpsConfig.protocol}://${userVpsConfig.vpsHost}:${userVpsConfig.vpsPort}`,
+    config: { ...safeConfig, hasApiToken: !!_secretToken },
   });
 });
 
@@ -2332,31 +2867,31 @@ async function generateContentWithRetry(
 
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
-        const response = await ai.models.generateContent({
-          model: currentModel,
-          contents: params.contents,
-          config: resolvedConfig,
-        });
+        const response = await withTimeout(
+          ai.models.generateContent({
+            model: currentModel,
+            contents: params.contents,
+            config: resolvedConfig,
+          }),
+          GEMINI_TIMEOUT_MS,
+          `Gemini (${currentModel})`
+        );
         (response as any).modelUsed = displayName || requestedModel || currentModel;
-        // Clear cooldown on success
         modelQuotaCooldowns.delete(currentModel);
         return response;
       } catch (err: any) {
         lastErr = err;
 
-        // If 404 retired model, skip immediately to next model
         if (is404OrRetiredError(err)) {
           break;
         }
 
-        // If 429 quota reached, mark cooldown for 45s and skip immediately to next model
         if (is429OrQuotaError(err)) {
           modelQuotaCooldowns.set(currentModel, Date.now() + 45000);
           console.info(`[Gemini API] Mô hình ${currentModel} đạt giới hạn hạn mức (429), tự động chuyển sang mô hình tiếp theo...`);
           break;
         }
 
-        // If 503 high demand and first attempt, wait brief moment
         if (is503OrTransientError(err) && attempt === 1) {
           await new Promise((r) => setTimeout(r, 300));
           continue;
@@ -2367,10 +2902,15 @@ async function generateContentWithRetry(
     }
   }
 
-  // If all cloud models failed (quota 429, demand 503, 404, or network), ALWAYS activate Hermes Autonomous Self-Healing!
-  console.info('⚡ [Hermes Self-Healing] Đã kích hoạt phản hồi tự hành Hermes Sovereign Core để đảm bảo trải nghiệm 100% liền mạch...');
-  const promptString = typeof params.contents === 'string' 
-    ? params.contents 
+  const { mode } = sovereignStore.getEffectiveAppMode(!!getConfiguredGeminiApiKey());
+  if (mode === 'production') {
+    throw lastErr || new Error('Không thể kết nối tới mô hình Gemini AI ở chế độ Production.');
+  }
+
+  // Only synthesize simulated fallback when running in Demo / Simulation mode
+  console.info('⚡ [Demo Mode Fallback] Trả về phản hồi mô phỏng an toàn ở chế độ Demo.');
+  const promptString = typeof params.contents === 'string'
+    ? params.contents
     : Array.isArray(params.contents)
     ? JSON.stringify(params.contents)
     : 'Yêu cầu xử lý tác nhân AI';
@@ -2386,8 +2926,9 @@ async function generateContentWithRetry(
         },
       },
     ],
-    modelUsed: healed.modelUsed,
+    modelUsed: 'Demo Simulation Engine',
     isSelfHealed: true,
+    isDemoFallback: true,
     usageMetadata: {
       promptTokenCount: 64,
       candidatesTokenCount: 256,
@@ -2398,45 +2939,57 @@ async function generateContentWithRetry(
 
 // Format graceful error response
 function handleGeminiError(err: any, res: express.Response) {
-  console.error('Gemini API Error:', err);
+  console.error('Gemini API Error:', err?.message || err);
 
-  const hasConfiguredKey = !!(customApiKey || process.env.GEMINI_API_KEY);
+  const hasConfiguredKey = !!getConfiguredGeminiApiKey();
+  const { mode } = sovereignStore.getEffectiveAppMode(hasConfiguredKey);
+
   if (!hasConfiguredKey) {
-    return res.status(500).json({
-      error: 'GEMINI_API_KEY chưa được cấu hình trên máy chủ. Vui lòng thiết lập khóa trong Settings > Secrets.',
+    if (mode === 'demo') {
+      const healed = synthesizeAutonomousResponse('Yêu cầu trợ giúp hệ thống AI');
+      return res.status(200).json({
+        text: `[CHẾ ĐỘ DEMO - CHƯA CÓ GEMINI_API_KEY]\n\n${healed.text}`,
+        modelUsed: 'Demo Simulation Engine',
+        isSelfHealed: true,
+        isDemoFallback: true,
+        missingApiKey: true,
+      });
+    }
+    return res.status(503).json({
+      error: 'GEMINI_API_KEY chưa được cấu hình trên máy chủ (.env). Vui lòng thiết lập khóa hoặc chuyển sang chế độ Demo.',
       missingApiKey: true,
     });
   }
 
-  // Try fallback synthesis for transient cloud errors
-  try {
-    const healed = synthesizeAutonomousResponse('Yêu cầu trợ giúp hệ thống AI');
-    return res.status(200).json({
-      text: healed.text,
-      modelUsed: healed.modelUsed,
-      isSelfHealed: true,
-    });
-  } catch {
-    if (is503OrTransientError(err)) {
-      return res.status(503).json({
-        error: 'Mô hình Gemini AI hiện đang quá tải tạm thời (503 High Demand). Vui lòng thử lại sau vài giây!',
-      });
-    }
-    if (is429OrQuotaError(err)) {
-      const errMsg = err?.message || String(err);
-      const retryMatch = errMsg.match(/retry in (\d+(\.\d+)?s)/i);
-      const delayText = retryMatch ? retryMatch[1] : '30 giây';
-
-      return res.status(429).json({
-        error: `⚠️ [429 Quota Exceeded] Khóa Gemini API hiện tại đã đạt giới hạn tần suất. Vui lòng thử lại sau ${delayText}.`,
-        isQuotaExceeded: true,
-        retryDelayText: delayText,
-      });
-    }
-    return res.status(500).json({
-      error: err?.message || 'Lỗi xử lý yêu cầu Gemini API',
+  if (err?.isTimeout || err?.status === 504) {
+    return res.status(504).json({
+      error: err?.message || 'Yêu cầu tới Gemini AI vượt quá thời gian chờ (Timeout). Vui lòng thử lại.',
+      isTimeout: true,
     });
   }
+
+  if (is429OrQuotaError(err)) {
+    const errMsg = err?.message || String(err);
+    const retryMatch = errMsg.match(/retry in (\d+(\.\d+)?s)/i);
+    const delayText = retryMatch ? retryMatch[1] : '30 giây';
+
+    return res.status(429).json({
+      error: `⚠️ [429 Quota Exceeded] Khóa Gemini API hiện tại đã đạt giới hạn tần suất. Vui lòng thử lại sau ${delayText}.`,
+      isQuotaExceeded: true,
+      retryDelayText: delayText,
+    });
+  }
+
+  if (is503OrTransientError(err)) {
+    return res.status(503).json({
+      error: 'Mô hình Gemini AI hiện đang quá tải hoặc gián đoạn mạng (503). Vui lòng thử lại sau vài giây!',
+      isNetworkOrTransient: true,
+    });
+  }
+
+  return res.status(err?.status || 500).json({
+    error: err?.message || 'Lỗi xử lý yêu cầu Gemini API',
+  });
 }
 
 // Standard Text / Structured Generation Endpoint (Supports /api/gemini/generate, /api/generate, /api/generate-text)
@@ -2568,7 +3121,7 @@ app.post('/api/translate', async (req, res) => {
 
     // Try Gemini API if key is available
     try {
-      const apiKey = customApiKey || process.env.GEMINI_API_KEY;
+      const apiKey = getConfiguredGeminiApiKey();
       if (apiKey) {
         const ai = getGenAI();
         const prompt = `Dịch danh sách các đoạn văn bản giao diện sang tiếng Việt tự nhiên, chính xác, trả về định dạng JSON mảng các chuỗi tương ứng:\n${JSON.stringify(
@@ -3553,8 +4106,23 @@ async function startServer() {
     try {
       const { createServer: createViteServer } = await import('vite');
       const vite = await createViteServer({
-        server: { middlewareMode: true, hmr: false },
+        server: { middlewareMode: true, hmr: false, ws: false },
         appType: 'spa',
+        plugins: [
+          {
+            name: 'disable-vite-client-hmr-ws',
+            enforce: 'post',
+            transform(code, id) {
+              if (id.endsWith('/vite/dist/client/client.mjs') || id.endsWith('\\vite\\dist\\client\\client.mjs')) {
+                return code
+                  .replace('transport.connect(createHMRHandler(handleMessage));', '/* HMR transport disabled */')
+                  .replace('throw new Error("send was called before connect");', 'return;')
+                  .replace('throw new Error("invoke was called before connect");', 'return;');
+              }
+              return null;
+            },
+          },
+        ],
       });
       app.use(vite.middlewares);
 
@@ -3701,25 +4269,41 @@ async function startServer() {
 
     clientWs.on('message', async (rawData) => {
       try {
-        const msg = JSON.parse(rawData.toString());
+        let msg: any;
+        try {
+          msg = JSON.parse(rawData.toString());
+        } catch {
+          sendSafe({ type: 'error', error: 'Dữ liệu WebSocket JSON không hợp lệ.' });
+          return;
+        }
 
         if (msg.type === 'start' && !sessionPromise) {
           sessionPromise = connectLiveSession({
             systemInstruction: msg.systemInstruction,
             voiceName: msg.voiceName,
-          }).then((s) => {
-            session = s;
-            return s;
-          });
+          })
+            .then((s) => {
+              session = s;
+              return s;
+            })
+            .catch((err) => {
+              sessionPromise = null;
+              throw err;
+            });
           await sessionPromise;
           return;
         }
 
         if (!sessionPromise) {
-          sessionPromise = connectLiveSession().then((s) => {
-            session = s;
-            return s;
-          });
+          sessionPromise = connectLiveSession()
+            .then((s) => {
+              session = s;
+              return s;
+            })
+            .catch((err) => {
+              sessionPromise = null;
+              throw err;
+            });
         }
 
         const activeSession = await sessionPromise;
@@ -3742,7 +4326,7 @@ async function startServer() {
           });
         }
       } catch (err: any) {
-        console.error('[Gemini Live WS] Message handling error:', err);
+        console.error('[Gemini Live WS] Message handling error:', err?.message || err);
         sendSafe({ type: 'error', error: err?.message || 'Live API bridge error' });
       }
     });

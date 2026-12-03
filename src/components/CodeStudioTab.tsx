@@ -14,6 +14,7 @@ export const CodeStudioTab: React.FC<CodeStudioTabProps> = ({ config }) => {
   const [viewMode, setViewMode] = useState<'side-by-side' | 'python' | 'typescript'>('side-by-side');
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [downloadSuccess, setDownloadSuccess] = useState<boolean>(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const pythonCode = generatePythonCode(config);
   const tsCode = generateTypeScriptCode(config);
@@ -37,7 +38,8 @@ export const CodeStudioTab: React.FC<CodeStudioTabProps> = ({ config }) => {
       setTimeout(() => setDownloadSuccess(false), 3000);
     } catch (err) {
       console.error('Download project zip failed:', err);
-      alert('Không thể tải file đóng gói ZIP. Vui lòng thử lại!');
+      setExportError('Không thể tải file đóng gói ZIP. Vui lòng thử lại!');
+      setTimeout(() => setExportError(null), 4000);
     } finally {
       setIsExporting(false);
     }
@@ -77,6 +79,11 @@ export const CodeStudioTab: React.FC<CodeStudioTabProps> = ({ config }) => {
         <RagCodeIntelligencePanel />
       ) : (
         <div className="space-y-6">
+          {exportError && (
+            <div className="p-3 rounded-xl bg-red-500/15 border border-red-400/40 text-red-200 text-xs">
+              {exportError}
+            </div>
+          )}
           {/* Bar Controls */}
           <div className="bg-[#0f0f0f] rounded-2xl p-4 border border-white/10 shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
             <div>

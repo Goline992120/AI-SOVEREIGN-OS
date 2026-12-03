@@ -20,9 +20,14 @@ import {
   ArrowRight,
   ExternalLink,
   Edit3,
+  Download,
+  Save,
+  AlertTriangle,
 } from 'lucide-react';
 import { vfs, VirtualFile } from '../services/virtualFileSystem';
 import { AiSoldier } from '../data/aiArmyData';
+import { FormattedAiText } from './FormattedAiText';
+import { FormattedAiText } from './FormattedAiText';
 
 interface SovereignChatbotBuilderProps {
   onNotifyArmyAction?: (soldierId: string, task: string) => void;
@@ -50,12 +55,12 @@ export const SovereignChatbotBuilder: React.FC<SovereignChatbotBuilderProps> = (
     {
       id: 'init-msg',
       role: 'model',
-      content: `🔥 **SOVEREIGN FULL STACK BUILDER v10.0 ĐÃ KÍCH HOẠT**
-Tôi là AI Mẹ chỉ huy tối cao. Hãy ra lệnh cho tôi:
-- *"Tạo cho tao 1 app bán hàng"* ➔ Tự động tạo folder \`/apps/banhang\`, viết \`index.html\`, \`style.css\`, \`script.js\`.
-- *"Tạo app máy tính cyberpunk"*, *"Tạo landing page game $1M"*, *"Tạo app nghe nhạc Suno"*...
-- *"Sửa app bán hàng cho đẹp hơn"* ➔ Tự động đọc lại code VFS và refactor tức thì.
-- Giao việc tự động cho **50 AI Lính** (Midjourney, Claude 3.5, GPT-4o, Suno...).`,
+      content: `SOVEREIGN FULL STACK BUILDER ĐÃ SẴN SÀNG
+Hãy nhập yêu cầu tạo ứng dụng của bạn:
+- *"Tạo app bán hàng"* ➔ Tự động tạo thư mục \`/apps/banhang\`, viết \`index.html\`, \`style.css\`, \`script.js\`.
+- *"Tạo app máy tính"*, *"Tạo landing page sản phẩm"*, *"Tạo dashboard quản lý"*...
+- *"Sửa app bán hàng cho đẹp hơn"* ➔ Đọc lại mã nguồn VFS hiện có và cập nhật trực tiếp.
+- Lưu dự án vào bộ nhớ bền vững Server và tải gói mã nguồn \`.zip\` bất cứ lúc nào.`,
       timestamp: new Date().toLocaleTimeString(),
     },
   ]);
@@ -69,6 +74,8 @@ Tôi là AI Mẹ chỉ huy tối cao. Hãy ra lệnh cho tôi:
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop');
   const [copied, setCopied] = useState(false);
   const [previewHtmlDoc, setPreviewHtmlDoc] = useState<string>('');
+  const [savedProjectsByFolder, setSavedProjectsByFolder] = useState<Record<string, string>>({});
+  const [builderNotice, setBuilderNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const chatBottomRef = useRef<HTMLDivElement>(null);
 
@@ -105,6 +112,114 @@ Tôi là AI Mẹ chỉ huy tối cao. Hãy ra lệnh cho tôi:
   useEffect(() => {
     chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isBuilding]);
+
+  const saveProjectToServer = async (
+    projectName: string,
+    description: string,
+    folderPath: string,
+    html: string,
+    css: string,
+    js: string
+  ): Promise<string | null> => {
+    try {
+      const files = [
+        { path: 'index.html', content: html, language: 'html' },
+        { path: 'style.css', content: css || '/* Styles */', language: 'css' },
+        { path: 'script.js', content: js || '// Script', language: 'javascript' },
+      ];
+      const res = await fetch('/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: savedProjectsByFolder[folderPath],
+          name: projectName,
+          description,
+          sourceTab: 'builder',
+          files,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBuilderNotice({ type: 'err', text: data?.error || 'Không thể lưu dự án lên máy chủ.' });
+        return null;
+      }
+      const projectId = data?.project?.id;
+      if (projectId) {
+        setSavedProjectsByFolder((prev) => ({ ...prev, [folderPath]: projectId }));
+      }
+      return projectId || null;
+    } catch (err: any) {
+      setBuilderNotice({ type: 'err', text: `Lỗi mạng khi lưu dự án: ${err?.message || err}` });
+      return null;
+    }
+  };
+
+  const handleSaveCurrentFolderToServer = async () => {
+    const htmlFile = await vfs.getFile(`${activeAppFolder}/index.html`);
+    const cssFile = await vfs.getFile(`${activeAppFolder}/style.css`);
+    const jsFile = await vfs.getFile(`${activeAppFolder}/script.js`);
+    if (!htmlFile) {
+      setBuilderNotice({ type: 'err', text: `Không tìm thấy ${activeAppFolder}/index.html để lưu.` });
+      return;
+    }
+    const cleanName = activeAppFolder.replace(/^\/apps\//, '') || 'sovereign-app';
+    const pid = await saveProjectToServer(
+      cleanName,
+      `Ứng dụng lưu từ ${activeAppFolder}`,
+      activeAppFolder,
+      htmlFile.content,
+      cssFile?.content || '/* Styles */',
+      jsFile?.content || '// Script'
+    );
+    if (pid) {
+      setBuilderNotice({ type: 'ok', text: `Đã lưu bền vững "${cleanName}" lên máy chủ (ID: ${pid}).` });
+      setTimeout(() => setBuilderNotice(null), 4000);
+    }
+  };
+
+  const handleDownloadFolderZip = async (folderPath: string, title = 'sovereign-app') => {
+    let projectId = savedProjectsByFolder[folderPath];
+    if (!projectId) {
+      const htmlFile = await vfs.getFile(`${folderPath}/index.html`);
+      const cssFile = await vfs.getFile(`${folderPath}/style.css`);
+      const jsFile = await vfs.getFile(`${folderPath}/script.js`);
+      if (!htmlFile) {
+        setBuilderNotice({ type: 'err', text: `Không có tệp mã nguồn trong ${folderPath}.` });
+        return;
+      }
+      const savedId = await saveProjectToServer(
+        title,
+        `Xuất từ ${folderPath}`,
+        folderPath,
+        htmlFile.content,
+        cssFile?.content || '/* Styles */',
+        jsFile?.content || '// Script'
+      );
+      if (!savedId) return;
+      projectId = savedId;
+    }
+
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/export-zip`);
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error || `HTTP ${res.status}`);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'app'}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setBuilderNotice({ type: 'ok', text: `Đã tải gói mã nguồn .ZIP cho "${title}".` });
+      setTimeout(() => setBuilderNotice(null), 3500);
+    } catch (err: any) {
+      setBuilderNotice({ type: 'err', text: `Lỗi tải ZIP: ${err?.message || err}` });
+    }
+  };
 
   // Handle Save Code in Editor
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
@@ -179,6 +294,9 @@ Tôi là AI Mẹ chỉ huy tối cao. Hãy ra lệnh cho tôi:
     let generatedCss = '';
     let generatedJs = '';
 
+    let generationWarning = '';
+    let usedDemoTemplate = false;
+
     // Gọi Gemini API thật để sinh trọn vẹn HTML/CSS/JS theo đúng ý tưởng người dùng
     try {
       const codeGenPrompt = `Bạn là Senior Full-Stack Developer & UI Architect. Người dùng muốn tạo ứng dụng web: "${userText}".
@@ -206,8 +324,8 @@ Hãy trả về duy nhất một chuỗi JSON hợp lệ theo định dạng:
         }),
       });
 
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        const data = await res.json();
         const rawJson = data?.text || '';
         let parsed: any = null;
         try {
@@ -223,9 +341,14 @@ Hãy trả về duy nhất một chuỗi JSON hợp lệ theo định dạng:
           generatedJs = parsed.js || '// Sovereign Interactive Logic';
           if (parsed.title) appTitle = parsed.title;
         }
+        if (data?.isDemoFallback) {
+          usedDemoTemplate = true;
+        }
+      } else {
+        generationWarning = data?.error || `Máy chủ AI trả về mã lỗi ${res.status}.`;
       }
-    } catch (err) {
-      console.warn('Real AI generation error, using fallback template:', err);
+    } catch (err: any) {
+      generationWarning = `Lỗi kết nối mạng tới máy chủ AI: ${err?.message || err}`;
     }
 
     if (!generatedHtml) {
@@ -261,6 +384,7 @@ Code HTML phải dùng Tailwind CSS qua CDN, giao diện Cyberpunk Dark hiện �
     }
 
     if (!generatedHtml) {
+      usedDemoTemplate = true;
       generatedHtml = `<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -325,18 +449,33 @@ Code HTML phải dùng Tailwind CSS qua CDN, giao diện Cyberpunk Dark hiện �
     onRefreshVFS?.();
     await refreshPreviewFromVFS(folderPath);
 
-    // Phản hồi Streaming của Chatbot Mẹ
-    const botResponse = `✅ **ĐÃ XÂY DỰNG XONG ỨNG DỤNG CON CON VÀO THƯ MỤC: \`${folderPath}\`**
+    // Đồng bộ dự án lên bộ nhớ bền vững phía Server
+    const savedProjectId = await saveProjectToServer(
+      appTitle,
+      userText,
+      folderPath,
+      generatedHtml,
+      generatedCss,
+      generatedJs
+    );
+
+    const statusLine = generationWarning
+      ? `\n> ⚠️ **Lưu ý từ máy chủ AI:** ${generationWarning} (đã tạo bộ khung mẫu để bạn xem trước và chỉnh sửa ngay).`
+      : usedDemoTemplate
+        ? '\n> ℹ️ **Chế độ Demo/Template:** Đã dựng khung ứng dụng chuẩn hóa để chạy thử và chỉnh sửa.'
+        : '\n> ✅ **Chế độ Live AI:** Mã nguồn được sinh trực tiếp từ Google Gemini.';
+
+    const botResponse = `✅ **ĐÃ XÂY DỰNG XONG ỨNG DỤNG VÀO THƯ MỤC: \`${folderPath}\`**${statusLine}
 
 **Quy trình đã hoàn tất tự động:**
-1. 📁 **B1**: Tạo thư mục ảo IndexedDB \`${folderPath}\`
+1. 📁 **B1**: Lưu mã nguồn vào VFS cục bộ \`${folderPath}\`${savedProjectId ? ` & bộ nhớ bền vững Server (\`${savedProjectId}\`)` : ''}
 2. 📝 **B2**: Biên soạn 3 tệp mã nguồn độc lập:
-   - \`${folderPath}/index.html\` (Giao diện chuẩn Tailwind CSS)
-   - \`${folderPath}/style.css\` (Hiệu ứng Neon Cyberpunk)
-   - \`${folderPath}/script.js\` (Logic tương tác)
-3. ⚡ **B3**: Nạp runtime và kích hoạt máy chủ Iframe Sandbox nội bộ.
+   - \`${folderPath}/index.html\`
+   - \`${folderPath}/style.css\`
+   - \`${folderPath}/script.js\`
+3. ⚡ **B3**: Nạp runtime và kích hoạt Iframe Sandbox xem trước.
 
-Commander có thể bấm vào nút **[CHẠY APP CON]** bên dưới để trải nghiệm ngay lập tức!`;
+Bạn có thể bấm **[CHẠY APP CON NGAY]**, **[Tải .ZIP App]** hoặc mở Editor chỉnh sửa!`;
 
     setMessages((prev) => [
       ...prev,
@@ -433,7 +572,7 @@ Commander có thể bấm vào nút **[CHẠY APP CON]** bên dưới để tr�
                         : 'bg-black/70 text-cyan-100 border border-cyan-500/30 shadow-[0_0_20px_rgba(6,182,212,0.1)]'
                     }`}
                   >
-                    <div className="whitespace-pre-wrap">{msg.content}</div>
+                    <FormattedAiText text={msg.content} />
 
                     {/* Quick App Runner Button Card */}
                     {msg.codeGenerated && (
@@ -444,10 +583,18 @@ Commander có thể bấm vào nút **[CHẠY APP CON]** bên dưới để tr�
                             setActiveTabMode('preview');
                             refreshPreviewFromVFS(msg.codeGenerated!.appFolder);
                           }}
-                          className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-black font-black text-xs flex items-center space-x-1.5 shadow-[0_0_20px_rgba(16,185,129,0.5)] cursor-pointer transition animate-bounce"
+                          className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-black font-black text-xs flex items-center space-x-1.5 shadow-[0_0_20px_rgba(16,185,129,0.5)] cursor-pointer transition"
                         >
                           <Play className="w-3.5 h-3.5 fill-current" />
                           <span>CHẠY APP CON NGAY ({msg.codeGenerated.appFolder})</span>
+                        </button>
+
+                        <button
+                          onClick={() => handleDownloadFolderZip(msg.codeGenerated!.appFolder, msg.codeGenerated!.appFolder.replace(/^\/apps\//, ''))}
+                          className="px-3 py-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 text-xs font-bold flex items-center space-x-1 cursor-pointer border border-amber-400/50"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Tải .ZIP App</span>
                         </button>
 
                         <button
@@ -465,10 +612,22 @@ Commander có thể bấm vào nút **[CHẠY APP CON]** bên dưới để tr�
                 </div>
               );
             })}
+            {builderNotice && (
+              <div
+                className={`p-2.5 rounded-xl border text-xs flex items-center space-x-2 ${
+                  builderNotice.type === 'err'
+                    ? 'bg-red-950/60 border-red-400/50 text-red-200'
+                    : 'bg-emerald-950/60 border-emerald-400/50 text-emerald-200'
+                }`}
+              >
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>{builderNotice.text}</span>
+              </div>
+            )}
             {isBuilding && (
               <div className="flex items-center space-x-2 text-amber-300 animate-pulse p-3 bg-black/60 rounded-xl border border-amber-400/30">
                 <Sparkles className="w-4 h-4 animate-spin text-amber-400" />
-                <span>Đang điều động AI Lính biên soạn mã nguồn và khởi tạo IndexedDB...</span>
+                <span>Đang điều phối Sovereign AI biên soạn mã nguồn và lưu vào IndexedDB + Server...</span>
               </div>
             )}
             <div ref={chatBottomRef} />
@@ -507,11 +666,22 @@ Commander có thể bấm vào nút **[CHẠY APP CON]** bên dưới để tr�
               </span>
             </div>
             <div className="flex items-center space-x-2">
+              {saveSuccessMsg && (
+                <span className="text-[11px] text-emerald-300 font-semibold">{saveSuccessMsg}</span>
+              )}
+              <button
+                onClick={handleSaveCurrentFolderToServer}
+                className="px-3 py-1 rounded bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-400/40 font-bold text-xs flex items-center space-x-1 cursor-pointer"
+                title="Đồng bộ app lên bộ nhớ bền vững của Server"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>Lưu Server</span>
+              </button>
               <button
                 onClick={handleSaveEditorContent}
                 className="px-3 py-1 rounded bg-amber-400 hover:bg-amber-300 text-black font-bold text-xs flex items-center space-x-1 cursor-pointer shadow"
               >
-                <span>Lưu Thay Đổi (IndexedDB)</span>
+                <span>Lưu Thay Đổi</span>
               </button>
             </div>
           </div>

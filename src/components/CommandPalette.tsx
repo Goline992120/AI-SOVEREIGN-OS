@@ -36,6 +36,10 @@ import {
   Loader2
 } from 'lucide-react';
 import { ALL_FEATURES } from './VerticalFeatureNavigation';
+import { FormattedAiText } from './FormattedAiText';
+import { copyTextSafe, stripRawMarkdown } from '../utils/formatAiText';
+import { FormattedAiText } from './FormattedAiText';
+import { copyTextSafe, stripRawMarkdown } from '../utils/formatAiText';
 
 export interface CommandPaletteProps {
   isOpen: boolean;
@@ -44,6 +48,7 @@ export interface CommandPaletteProps {
   onSelectTab: (tab: TabType) => void;
   onRefreshHealth?: () => void;
   apiStatus?: { ok: boolean; checking: boolean; hasKey: boolean };
+  onCopyAllCode?: () => void;
 }
 
 type CommandCategory = 'all' | 'navigation' | 'ai_actions' | 'system';
@@ -70,6 +75,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onSelectTab,
   onRefreshHealth,
   apiStatus,
+  onCopyAllCode,
 }) => {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -229,6 +235,48 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     });
 
     // --- 2. SYSTEM & UTILITY ACTIONS ---
+    if (onCopyAllCode) {
+      list.push({
+        id: 'sys-copy-all-code',
+        title: 'Sao Chép Toàn Bộ Code Dự Án (1-Click Copy All)',
+        description: 'Chép toàn bộ mã nguồn gốc vào clipboard (tự động chia phần nếu vượt giới hạn)',
+        category: 'system',
+        badge: 'COPY ALL',
+        badgeColor: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/80',
+        icon: Copy,
+        iconColor: 'text-emerald-400',
+        shortcut: 'Copy',
+        keywords: ['copy', 'sao chép', 'toàn bộ', 'code', 'mã nguồn', 'all', 'clipboard'],
+        run: () => {
+          onClose();
+          onCopyAllCode();
+        },
+      });
+    }
+
+    list.push({
+      id: 'sys-download-bundle',
+      title: 'Xuất Mã Nguồn Gốc Trọn File (.TXT)',
+      description: 'Gom toàn bộ mã nguồn gốc (Frontend, Server, Backend, Config) vào 1 file duy nhất',
+      category: 'system',
+      badge: 'SINGLE FILE',
+      badgeColor: 'bg-cyan-500/20 text-cyan-300 border-cyan-400/80',
+      icon: FileCode2,
+      iconColor: 'text-cyan-400',
+      shortcut: 'TXT',
+      keywords: ['download', 'tải về', 'trọn file', 'mã nguồn gốc', 'export', 'source', 'bundle', 'txt'],
+      run: () => {
+        const a = document.createElement('a');
+        a.href = '/api/export/full-source-bundle?format=txt&download=true';
+        a.download = `SOVEREIGN_AI_FULL_SOURCE_${new Date().toISOString().slice(0, 10)}.txt`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        showToast('📄 Đang tải mã nguồn gốc trọn file (.TXT)...');
+        onClose();
+      },
+    });
+
     list.push({
       id: 'sys-download-zip',
       title: 'Tải Toàn Bộ Mã Nguồn Dự Án (Full Source ZIP)',
@@ -241,8 +289,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       shortcut: 'Zip',
       keywords: ['download', 'tải về', 'zip', 'mã nguồn', 'export', 'source', 'backup'],
       run: () => {
-        window.open('/api/export/full-source-zip', '_blank');
-        showToast('📦 Đang tải file mã nguồn dự án SOVEREIGN_STUDIO_SOURCE.zip...');
+        const a = document.createElement('a');
+        a.href = '/api/export/full-source-zip';
+        a.download = `SOVEREIGN_AI_FULL_APP_${new Date().toISOString().slice(0, 10)}.zip`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        showToast('📦 Đang tải file mã nguồn dự án SOVEREIGN_AI_FULL_APP.zip...');
         onClose();
       },
     });
@@ -674,29 +727,30 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             </div>
 
             {/* Streaming Output Box */}
-            <div className="bg-black/60 border border-white/10 rounded-xl p-3.5 text-xs font-mono text-stone-200 min-h-[140px] max-h-[300px] overflow-y-auto whitespace-pre-wrap leading-relaxed select-text">
+            <div className="bg-black/60 border border-white/10 rounded-xl p-3.5 text-xs text-stone-200 min-h-[140px] max-h-[300px] overflow-y-auto leading-relaxed select-text">
               {aiResponse ? (
-                aiResponse
+                <FormattedAiText text={aiResponse} />
               ) : isAiLoading ? (
                 <div className="flex items-center space-x-2 text-cyan-400">
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Gemini 4 Argon đang suy luận (Zero Latency)...</span>
+                  <span>Đang xử lý yêu cầu qua Server Gemini Proxy...</span>
                 </div>
               ) : (
                 <span className="text-white/30 italic">
-                  Nhập câu hỏi và nhấn 'Hỏi AI' hoặc gõ phím Enter để kích hoạt phản hồi tức thì từ Gemini 4 Argon.
+                  Nhập câu hỏi và nhấn &apos;Hỏi AI&apos; hoặc gõ phím Enter để gửi tới trợ lý Gemini.
                 </span>
               )}
             </div>
 
             {/* Quick Actions for AI Response */}
             {aiResponse && (
-              <div className="flex items-center justify-between pt-2 border-t border-white/5">
-                <div className="flex items-center space-x-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/5">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
-                    onClick={() => {
-                      navigator.clipboard.writeText(aiResponse);
-                      showToast('✅ Đã sao chép phản hồi vào clipboard!');
+                    type="button"
+                    onClick={async () => {
+                      const ok = await copyTextSafe(stripRawMarkdown(aiResponse));
+                      showToast(ok ? 'Đã sao chép phản hồi vào clipboard.' : 'Không thể truy cập clipboard.');
                     }}
                     className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-white/80 text-xs font-semibold cursor-pointer transition-colors"
                   >
@@ -704,6 +758,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     <span>Sao chép</span>
                   </button>
                   <button
+                    type="button"
                     onClick={() => {
                       onSelectTab('chatbot');
                       onClose();
@@ -715,7 +770,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   </button>
                 </div>
                 <span className="text-[10px] text-white/40 font-mono">
-                  Sovereign Quantum Frontier v6.0
+                  Sovereign AI Studio • Server Proxy
                 </span>
               </div>
             )}

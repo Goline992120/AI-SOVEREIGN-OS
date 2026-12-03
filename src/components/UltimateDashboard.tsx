@@ -41,6 +41,8 @@ import {
   Share2,
 } from 'lucide-react';
 import { metaUltimate } from '../services/metaUltimate';
+import { FormattedAiText } from './FormattedAiText';
+import { FormattedAiText } from './FormattedAiText';
 
 export const UltimateDashboard: React.FC<{ onClose?: () => void }> = ({ onClose }) => {
   const [activeTab, setActiveTab] = useState<
@@ -61,8 +63,16 @@ export const UltimateDashboard: React.FC<{ onClose?: () => void }> = ({ onClose 
     | 'marketplace'
   >('chat');
 
-  // Copied state indicator
+  // Copied state indicator & inline dashboard notices
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [dashboardNotice, setDashboardNotice] = useState<{ type: 'info' | 'success' | 'error'; message: string } | null>(null);
+  const [confirmClearMem, setConfirmClearMem] = useState(false);
+
+  const showDashboardNotice = (message: string, type: 'info' | 'success' | 'error' = 'info') => {
+    setDashboardNotice({ type, message });
+    setTimeout(() => setDashboardNotice(null), 4500);
+  };
+
   const handleCopy = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
     setCopiedId(id);
@@ -76,7 +86,7 @@ export const UltimateDashboard: React.FC<{ onClose?: () => void }> = ({ onClose 
     {
       role: 'assistant',
       content:
-        '🔥 Chào mừng đến với **Meta AI Ultimate v4.0** (Bộ não Llama-4-Maverick 10M Tokens Memory). Tôi được tích hợp 15 năng lực tối thượng: Sinh ảnh Emu, Movie Gen, Voice Clone, Vision OCR, Auto Agent, Ray-Ban Vision và Chợ Sub-Agent. Bạn muốn tôi thực thi tác vụ gì ngay bây giờ?',
+        'Chào mừng đến với **Meta AI Studio Workspace**. Hệ thống hỗ trợ hội thoại đa ngữ cảnh, sinh ảnh Flux, đọc giọng nói Web Speech TTS, Vision OCR, điều phối Sub-Agent và dịch thuật thời gian thực. Bạn cần xử lý tác vụ gì hôm nay?',
     },
   ]);
   const [chatInput, setChatInput] = useState('');
@@ -275,10 +285,10 @@ export const UltimateDashboard: React.FC<{ onClose?: () => void }> = ({ onClose 
   };
 
   const handleClearAllMem = () => {
-    if (confirm('Xác nhận xóa sạch toàn bộ bộ nhớ vĩnh viễn?')) {
-      metaUltimate.clearAllMemory();
-      refreshMemories();
-    }
+    metaUltimate.clearAllMemory();
+    refreshMemories();
+    setConfirmClearMem(false);
+    showDashboardNotice('Đã xóa toàn bộ bộ nhớ cục bộ của phiên làm việc.', 'success');
   };
 
   // -------------------------------------------------------------
@@ -316,7 +326,7 @@ export const UltimateDashboard: React.FC<{ onClose?: () => void }> = ({ onClose 
     ]);
     setIsScheduling(false);
     setAutoContent('');
-    alert(msg);
+    showDashboardNotice(msg || 'Đã thêm bài viết vào hàng đợi lịch đăng.', 'success');
   };
 
   // -------------------------------------------------------------
@@ -428,7 +438,7 @@ return "Executed in 2ms - Score: " + sovereignScore;`
         setCameraActive(true);
       }
     } catch (err: any) {
-      alert('Không thể mở Camera: ' + err?.message);
+      showDashboardNotice('Không thể mở Camera: ' + (err?.message || 'Trình duyệt từ chối quyền truy cập'), 'error');
     }
   };
 
@@ -507,18 +517,46 @@ return "Executed in 2ms - Score: " + sovereignScore;`
   ]);
 
   // -------------------------------------------------------------
-  // TAB 14: WORK (KẾT NỐI GMAIL / DRIVE)
+  // TAB 14: WORK (TRẠNG THÁI TÍCH HỢP WORKSPACE PHÍA SERVER)
   // -------------------------------------------------------------
-  const [gmailKey, setGmailKey] = useState(localStorage.getItem('mu_gmail_token') || '');
-  const [driveKey, setDriveKey] = useState(localStorage.getItem('mu_drive_token') || '');
-  const [workStatusMsg, setWorkStatusMsg] = useState<string | null>(null);
+  const [workspaceStatus, setWorkspaceStatus] = useState<{
+    checked: boolean;
+    appMode: string;
+    geminiConfigured: boolean;
+    message: string;
+  }>({
+    checked: false,
+    appMode: 'demo',
+    geminiConfigured: false,
+    message: 'Đang kiểm tra kết nối backend...',
+  });
 
-  const handleSaveWorkIntegration = () => {
-    localStorage.setItem('mu_gmail_token', gmailKey);
-    localStorage.setItem('mu_drive_token', driveKey);
-    setWorkStatusMsg('Đã lưu thông tin tích hợp Google Workspace an toàn!');
-    setTimeout(() => setWorkStatusMsg(null), 3000);
+  const handleCheckWorkspaceStatus = async () => {
+    try {
+      const res = await fetch('/api/health');
+      const data = await res.json();
+      setWorkspaceStatus({
+        checked: true,
+        appMode: data.appMode || 'demo',
+        geminiConfigured: Boolean(data.geminiConfigured),
+        message: 'Đã đồng bộ trạng thái tích hợp từ máy chủ.',
+      });
+      showDashboardNotice('Đã kiểm tra cấu hình Google Workspace & Server AI.', 'success');
+    } catch (err: any) {
+      setWorkspaceStatus((prev) => ({
+        ...prev,
+        checked: true,
+        message: 'Không thể kết nối /api/health: ' + (err?.message || 'Lỗi mạng'),
+      }));
+      showDashboardNotice('Không thể kết nối máy chủ để kiểm tra Workspace.', 'error');
+    }
   };
+
+  useEffect(() => {
+    if (activeTab === 'work' && !workspaceStatus.checked) {
+      handleCheckWorkspaceStatus();
+    }
+  }, [activeTab]);
 
   // -------------------------------------------------------------
   // TAB 15: CHỢ PLUGIN ($99)
@@ -628,6 +666,26 @@ return "Executed in 2ms - Score: " + sovereignScore;`
         </div>
       </div>
 
+      {dashboardNotice && (
+        <div
+          className={`rounded-xl px-4 py-3 text-xs font-medium flex items-center justify-between gap-3 border ${
+            dashboardNotice.type === 'error'
+              ? 'bg-red-500/15 border-red-400/40 text-red-200'
+              : dashboardNotice.type === 'success'
+              ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+              : 'bg-cyan-500/15 border-cyan-400/40 text-cyan-200'
+          }`}
+        >
+          <span>{dashboardNotice.message}</span>
+          <button
+            onClick={() => setDashboardNotice(null)}
+            className="text-white/60 hover:text-white text-[11px] font-bold cursor-pointer"
+          >
+            Đóng
+          </button>
+        </div>
+      )}
+
       {/* 15 Tabs Scrollable Navigation */}
       <div className="flex items-center space-x-2 overflow-x-auto pb-2 border-b border-white/10 scrollbar-none">
         {tabsList.map((t) => {
@@ -697,7 +755,7 @@ return "Executed in 2ms - Score: " + sovereignScore;`
                         : 'bg-black/70 border border-white/10 text-cyan-100 rounded-tl-none space-y-2'
                     }`}
                   >
-                    <p className="whitespace-pre-wrap">{msg.content}</p>
+                    <FormattedAiText text={msg.content} />
                     {msg.role === 'assistant' && (
                       <div className="flex items-center justify-end space-x-2 pt-2 border-t border-white/5 text-[11px] text-white/40">
                         <button
@@ -1096,9 +1154,9 @@ return "Executed in 2ms - Score: " + sovereignScore;`
                   <span>Copy Báo Cáo</span>
                 </button>
               </div>
-              <p className="text-xs sm:text-sm text-cyan-100 whitespace-pre-wrap leading-relaxed">
-                {visionAnalysis}
-              </p>
+              <div className="text-xs sm:text-sm text-cyan-100">
+                <FormattedAiText text={visionAnalysis} />
+              </div>
             </div>
           )}
         </div>
@@ -1115,13 +1173,30 @@ return "Executed in 2ms - Score: " + sovereignScore;`
                 <Database className="w-5 h-5 text-amber-400" />
                 <span>Kho Bộ Nhớ Vĩnh Viễn Không Giới Hạn (Persistent Memory Engine)</span>
               </h3>
-              <button
-                onClick={handleClearAllMem}
-                className="px-3 py-1.5 bg-red-500/20 hover:bg-red-500/30 border border-red-400/50 text-red-300 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center space-x-1"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Xóa Toàn Bộ</span>
-              </button>
+              {!confirmClearMem ? (
+                <button
+                  onClick={() => setConfirmClearMem(true)}
+                  className="px-3 py-1.5 bg-red-500/20 hover:bg-red-500/30 border border-red-400/50 text-red-300 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center space-x-1"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Xóa Toàn Bộ</span>
+                </button>
+              ) : (
+                <div className="flex items-center space-x-2">
+                  <button
+                    onClick={handleClearAllMem}
+                    className="px-3 py-1.5 bg-red-500 hover:bg-red-600 text-white rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    Xác Nhận Xóa
+                  </button>
+                  <button
+                    onClick={() => setConfirmClearMem(false)}
+                    className="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white/80 rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    Hủy
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-2">
@@ -1284,7 +1359,9 @@ return "Executed in 2ms - Score: " + sovereignScore;`
                 </div>
                 <p className="text-[11px] text-white/50 line-clamp-2">{ag.personality}</p>
                 <button
-                  onClick={() => alert(`Đã kích hoạt trợ lý con ${ag.name} vào hệ sinh thái Sovereign OS!`)}
+                  onClick={() =>
+                    showDashboardNotice(`Đã kích hoạt trợ lý con ${ag.name} trong phiên làm việc hiện tại.`, 'success')
+                  }
                   className="w-full py-2 bg-white/5 hover:bg-amber-400/20 border border-white/10 hover:border-amber-400/40 rounded-xl text-xs text-white font-bold cursor-pointer transition-all"
                 >
                   Kích Hoạt &amp; Dùng Thử
@@ -1439,8 +1516,8 @@ return "Executed in 2ms - Score: " + sovereignScore;`
               </button>
 
               {raybanAnalysis && (
-                <div className="p-4 bg-black/60 border border-amber-400/30 rounded-xl text-xs text-cyan-100 whitespace-pre-wrap leading-relaxed">
-                  {raybanAnalysis}
+                <div className="p-4 bg-black/60 border border-amber-400/30 rounded-xl text-xs text-cyan-100">
+                  <FormattedAiText text={raybanAnalysis} />
                 </div>
               )}
             </div>
@@ -1491,8 +1568,8 @@ return "Executed in 2ms - Score: " + sovereignScore;`
                 <option value="zh">🇨🇳 Chinese</option>
               </select>
             </div>
-            <div className="p-4 bg-black/80 rounded-xl border border-white/10 min-h-[140px] text-xs sm:text-sm text-amber-200 whitespace-pre-wrap leading-relaxed">
-              {isTranslating ? 'Đang dịch...' : translatedText}
+            <div className="p-4 bg-black/80 rounded-xl border border-white/10 min-h-[140px] text-xs sm:text-sm text-amber-200">
+              {isTranslating ? 'Đang dịch...' : <FormattedAiText text={translatedText} />}
             </div>
             <button
               onClick={() => metaUltimate.speak(translatedText, targetLang === 'vi' ? 'vi-VN' : 'en-US')}
@@ -1544,50 +1621,37 @@ return "Executed in 2ms - Score: " + sovereignScore;`
       )}
 
       {/* ------------------------------------------------------------- */}
-      {/* TAB 14: WORK (GMAIL / DRIVE) */}
+      {/* TAB 14: WORK (GMAIL / DRIVE SERVER-SIDE STATUS) */}
       {/* ------------------------------------------------------------- */}
       {activeTab === 'work' && (
         <div className="bg-[#0e111a] border border-amber-400/30 rounded-2xl p-6 space-y-5 shadow-xl max-w-2xl mx-auto">
           <h3 className="text-base font-bold text-white flex items-center space-x-2">
             <Mail className="w-5 h-5 text-amber-400" />
-            <span>Kết Nối Google Workspace (Gmail &amp; Google Drive API)</span>
+            <span>Trạng Thái Tích Hợp Google Workspace &amp; Server AI</span>
           </h3>
 
-          {workStatusMsg && (
-            <div className="p-3 bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 rounded-xl text-xs flex items-center space-x-2">
-              <CheckCircle2 className="w-4 h-4" />
-              <span>{workStatusMsg}</span>
+          <div className="p-4 rounded-xl bg-black/60 border border-white/10 space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-white/60">Chế độ vận hành máy chủ:</span>
+              <span className="font-mono font-bold text-cyan-300 uppercase">{workspaceStatus.appMode}</span>
             </div>
-          )}
-
-          <div className="space-y-4">
-            <div>
-              <label className="text-xs font-bold text-white/70 block mb-1">Gmail API Key / OAuth Token:</label>
-              <input
-                type="password"
-                value={gmailKey}
-                onChange={(e) => setGmailKey(e.target.value)}
-                placeholder="ya29.a0A..."
-                className="w-full bg-black/70 border border-white/15 focus:border-amber-400 rounded-xl px-4 py-2.5 text-xs text-white font-mono"
-              />
+            <div className="flex items-center justify-between">
+              <span className="text-white/60">Gemini Backend Key:</span>
+              <span className={`font-mono font-bold ${workspaceStatus.geminiConfigured ? 'text-emerald-400' : 'text-amber-300'}`}>
+                {workspaceStatus.geminiConfigured ? 'Đã cấu hình qua môi trường' : 'Chưa cấu hình (Demo / Cần .env)'}
+              </span>
             </div>
-            <div>
-              <label className="text-xs font-bold text-white/70 block mb-1">Google Drive API Token:</label>
-              <input
-                type="password"
-                value={driveKey}
-                onChange={(e) => setDriveKey(e.target.value)}
-                placeholder="ya29.a0A..."
-                className="w-full bg-black/70 border border-white/15 focus:border-amber-400 rounded-xl px-4 py-2.5 text-xs text-white font-mono"
-              />
-            </div>
-            <button
-              onClick={handleSaveWorkIntegration}
-              className="w-full py-3 bg-gradient-to-r from-amber-400 to-cyan-500 hover:from-amber-300 text-black font-black text-xs sm:text-sm rounded-xl cursor-pointer shadow-md"
-            >
-              Lưu Cấu Hình Kết Nối
-            </button>
+            <p className="text-[11px] text-white/50 pt-2 border-t border-white/10">
+              {workspaceStatus.message} Để bảo mật, mọi API key và token dịch vụ đều được quản lý qua biến môi trường hoặc luồng OAuth chuẩn, không lưu mật khẩu trên trình duyệt.
+            </p>
           </div>
+
+          <button
+            onClick={handleCheckWorkspaceStatus}
+            className="w-full py-3 bg-gradient-to-r from-amber-400 to-cyan-500 hover:from-amber-300 text-black font-black text-xs sm:text-sm rounded-xl cursor-pointer shadow-md"
+          >
+            Kiểm Tra Lại Kết Nối Máy Chủ
+          </button>
         </div>
       )}
 
@@ -1623,10 +1687,12 @@ return "Executed in 2ms - Score: " + sovereignScore;`
                 <div className="flex items-center justify-between pt-2 border-t border-white/5">
                   <span className="text-[11px] text-white/40">{plg.downloads} lượt cài đặt</span>
                   <button
-                    onClick={() => alert(`Đã tải & cài đặt thành công Plugin ${plg.title} vào Sovereign OS!`)}
+                    onClick={() =>
+                      showDashboardNotice(`Đã kích hoạt mẫu plugin ${plg.title} trong không gian làm việc.`, 'success')
+                    }
                     className="px-4 py-1.5 bg-gradient-to-r from-amber-400 to-cyan-500 text-black font-black text-xs rounded-xl cursor-pointer shadow-sm hover:scale-105 transition-transform"
                   >
-                    Mua &amp; Cài Đặt
+                    Cài Đặt Plugin
                   </button>
                 </div>
               </div>

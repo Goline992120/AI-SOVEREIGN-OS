@@ -29,6 +29,8 @@ import {
   Globe,
 } from 'lucide-react';
 import { VpsConfig, ContextMemoryItem } from '../types';
+import { FormattedAiText } from './FormattedAiText';
+import { FormattedAiText } from './FormattedAiText';
 
 export const MultimodalPipAssistantTab: React.FC = () => {
   // Multimodal Streams State
@@ -51,17 +53,18 @@ export const MultimodalPipAssistantTab: React.FC = () => {
 
   // VPS Configuration State
   const [vpsConfig, setVpsConfig] = useState<VpsConfig>({
-    vpsHost: 'vps.aistudio-private.vn',
+    vpsHost: '',
     vpsPort: 8443,
-    apiToken: 'vps-sec-token-2026-vip',
+    apiToken: '',
     protocol: 'wss',
-    connected: true,
-    latencyMs: 18,
-    cpuUsage: 14.5,
-    ramUsage: 32.1,
+    connected: false,
+    latencyMs: 0,
+    cpuUsage: 0,
+    ramUsage: 0,
   });
   const [showVpsModal, setShowVpsModal] = useState(false);
   const [vpsConnectMsg, setVpsConnectMsg] = useState<string | null>(null);
+  const [confirmClearMem, setConfirmClearMem] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState<'stream' | 'vps' | 'memory'>('stream');
 
@@ -196,7 +199,7 @@ export const MultimodalPipAssistantTab: React.FC = () => {
         const canvas = canvasRef.current;
         const pipVideo = pipVideoRef.current;
         if (!canvas || !pipVideo) {
-          alert('Không tìm thấy phần tử Canvas video PiP!');
+          setAiResponseText('Không tìm thấy phần tử Canvas video PiP.');
           return;
         }
 
@@ -209,12 +212,12 @@ export const MultimodalPipAssistantTab: React.FC = () => {
           await pipVideo.requestPictureInPicture();
           setIsPipActive(true);
         } else {
-          alert('Trình duyệt hiện tại chưa hỗ trợ API Picture-in-Picture trực tiếp.');
+          setAiResponseText('Trình duyệt hiện tại chưa hỗ trợ API Picture-in-Picture trực tiếp.');
         }
       }
     } catch (err: any) {
       console.warn('PiP Error:', err);
-      alert(`Không thể bật chế độ Picture-in-Picture (${err?.message || err}).`);
+      setAiResponseText(`Không thể bật chế độ Picture-in-Picture (${err?.message || err}).`);
     }
   };
 
@@ -229,7 +232,7 @@ export const MultimodalPipAssistantTab: React.FC = () => {
     } else {
       try {
         if (!navigator.mediaDevices?.getDisplayMedia) {
-          alert('Khung nhúng iframe đang chặn getDisplayMedia. Hãy bấm nút "Mở Tab Mới" góc phải để cấp quyền chia sẻ màn hình đầy đủ.');
+          setAiResponseText('Khung nhúng iframe đang chặn getDisplayMedia. Hãy mở ứng dụng ở tab độc lập để cấp quyền chia sẻ màn hình đầy đủ.');
           return;
         }
         const stream = await navigator.mediaDevices.getDisplayMedia({
@@ -246,7 +249,7 @@ export const MultimodalPipAssistantTab: React.FC = () => {
           setIsScreenSharing(false);
         };
       } catch (e: any) {
-        alert('Lỗi chia sẻ màn hình: ' + (e.message || e));
+        setAiResponseText('Lỗi chia sẻ màn hình: ' + (e.message || e));
       }
     }
   };
@@ -268,7 +271,7 @@ export const MultimodalPipAssistantTab: React.FC = () => {
         }
         setIsCameraActive(true);
       } catch (e: any) {
-        alert('Không thể kết nối Camera: ' + (e.message || e));
+        setAiResponseText('Không thể kết nối Camera: ' + (e.message || e));
       }
     }
   };
@@ -290,7 +293,7 @@ export const MultimodalPipAssistantTab: React.FC = () => {
       try {
         const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
         if (!SpeechRecognition) {
-          alert('Trình duyệt chưa hỗ trợ Web Speech API. Bạn có thể gõ nội dung vào ô tìm kiếm.');
+          setAiResponseText('Trình duyệt chưa hỗ trợ Web Speech API. Bạn có thể gõ nội dung vào ô phân tích.');
           return;
         }
 
@@ -393,10 +396,9 @@ export const MultimodalPipAssistantTab: React.FC = () => {
 
   // Clear All Context Memories
   const handleClearMemories = async () => {
-    if (confirm('Bạn có chắc chắn muốn xóa toàn bộ bộ nhớ ngữ cảnh dài hạn & ngắn hạn?')) {
-      await fetch('/api/context/memories', { method: 'DELETE' });
-      setMemories([]);
-    }
+    await fetch('/api/context/memories', { method: 'DELETE' });
+    setMemories([]);
+    setConfirmClearMem(false);
   };
 
   // VPS Deployment Bash Script
@@ -666,7 +668,7 @@ echo "✅ Thiết lập VPS riêng thành công tại: ${vpsConfig.protocol}://$
                       <span>Gemini AI đang phân tích dữ liệu đa phương thức...</span>
                     </div>
                   ) : aiResponseText ? (
-                    <div className="whitespace-pre-wrap">{aiResponseText}</div>
+                    <FormattedAiText text={aiResponseText} />
                   ) : (
                     <div className="text-white/40 italic">
                       Nhấn "Phân Tích Ngữ Cảnh AI" hoặc thu âm giọng nói để AI đưa ra chẩn đoán màn hình và phản hồi thời gian thực.
@@ -774,13 +776,30 @@ echo "✅ Thiết lập VPS riêng thành công tại: ${vpsConfig.protocol}://$
               </h3>
             </div>
 
-            <button
-              onClick={handleClearMemories}
-              className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-bold text-xs flex items-center space-x-1.5 transition-all cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Xóa Sạch Bộ Nhớ</span>
-            </button>
+            {!confirmClearMem ? (
+              <button
+                onClick={() => setConfirmClearMem(true)}
+                className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-bold text-xs flex items-center space-x-1.5 transition-all cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Xóa Sạch Bộ Nhớ</span>
+              </button>
+            ) : (
+              <div className="flex items-center space-x-2">
+                <button
+                  onClick={handleClearMemories}
+                  className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-bold text-xs cursor-pointer"
+                >
+                  Xác Nhận Xóa
+                </button>
+                <button
+                  onClick={() => setConfirmClearMem(false)}
+                  className="px-3 py-1.5 rounded-lg bg-white/10 text-white/70 font-bold text-xs cursor-pointer"
+                >
+                  Hủy
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="space-y-3">

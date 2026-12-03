@@ -2,6 +2,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ChatMessage, CustomAgentItem, WorkspaceFolder } from '../types';
 import { CodeBlock } from './CodeBlock';
+import { FormattedAiText } from './FormattedAiText';
+import { FormattedAiText } from './FormattedAiText';
 import {
   Brain,
   Sparkles,
@@ -85,16 +87,16 @@ export const AiSuperIntelligenceTab: React.FC<AiSuperIntelligenceTabProps> = ({
     {
       id: 'welcome',
       role: 'model',
-      content: `### 🌟 Chào mừng đến với Bộ Não AI Siêu Trí Tuệ & Đa Thư Mục
-Hệ thống được vận hành bởi mô hình **Gemini 3.7 Flash & Hermes Sovereign Autonomous Engine**:
+      content: `### Chào mừng đến với Bộ Điều Phối AI Đa Thư Mục
+Hệ thống kết nối mô hình **Gemini 2.5 Flash & Sovereign Agent Engine**:
 
-1. **Hiểu Ngữ Cảnh Đa Thư Mục**: Tự động nhận diện cấu trúc toàn bộ dự án \`src/\`, \`server.ts\`, \`electron/\`, \`public/\`.
-2. **Tạo Chatbot / Công cụ AI Đa Tác Nhân Tức Thì**: Bạn có thể gõ *"Tạo bot kiểm thử API"* hoặc *"Tạo công cụ viết SQL tối ưu"* để sinh ngay một tác nhân AI độc lập.
-3. **Lập Trình Chuyên Sâu & Tự Vá Lỗi**: Sinh mã nguồn chuẩn Clean Code, phát hiện bug và tự động tối ưu hóa hiệu năng 24/7.
+1. **Hiểu Ngữ Cảnh Đa Thư Mục**: Nhận diện cấu trúc dự án \`src/\`, \`server.ts\`, \`electron/\`, \`public/\`.
+2. **Tạo Chatbot / Công cụ AI Đa Tác Nhân**: Gõ *"Tạo bot kiểm thử API"* hoặc *"Tạo công cụ viết SQL"* để khởi tạo ngay một trợ lý riêng.
+3. **Lập Trình & Rà Soát Lỗi**: Sinh mã nguồn TypeScript/React chuẩn xác, hỗ trợ refactor và tối ưu hiệu năng.
 
-*Hãy đặt câu hỏi hoặc yêu cầu tạo tác nhân mới ngay bên dưới!*`,
+Hãy đặt câu hỏi hoặc yêu cầu tạo tác nhân mới ngay bên dưới.`,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      modelUsed: 'gemini-3.7-flash (Deep Reasoning)',
+      modelUsed: 'gemini-2.5-flash (Workspace Context)',
     },
   ]);
   const [inputPrompt, setInputPrompt] = useState<string>('');
@@ -653,11 +655,7 @@ Yêu cầu chất lượng phản hồi:
                             </div>
                           );
                         }
-                        return (
-                          <div key={idx} className="whitespace-pre-wrap">
-                            {part}
-                          </div>
-                        );
+                        return <FormattedAiText key={idx} text={part} />;
                       })}
                     </div>
 

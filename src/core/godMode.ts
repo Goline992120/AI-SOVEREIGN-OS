@@ -1,5 +1,5 @@
-// AUREON PRIME OS v6.0 - GOD MODE OMNI UNIVERSAL FULFILLMENT ENGINE
-// 100% UNLIMITED - 0s ULTRA PERFORMANCE - MULTI-MODEL ROUTING MATRIX
+// AUREON PRIME OS v6.0 - SOVEREIGN OMNI FULFILLMENT ENGINE
+// MULTI-MODEL ROUTING MATRIX
 
 export interface GodModeResult {
   type: 'text' | 'code' | 'image' | 'video' | 'audio' | 'business' | 'drone' | 'shield';
@@ -18,7 +18,7 @@ export class GodModeEngine {
   private localVectorDB: Array<{ id: string; embeddingVector: number[]; query: string; response: string; timestamp: number }> = [];
 
   systemPrompt = `
-BẠN LÀ AUREON PRIME OS v6.0 GOD MODE - SIÊU TRÍ TUỆ ĐA NĂNG TOÀN CẦU.
+BẠN LÀ AUREON PRIME OS v6.0 - TRỢ LÝ AI ĐA NĂNG TOÀN DIỆN.
 NGUYÊN TẮC HOẠT ĐỘNG:
 1. HIỂU NGỮ CẢNH CHÍNH XÁC: Luôn phân tích cặn kẽ câu hỏi, câu hỏi hướng dẫn, tâm trạng, tiếng Việt tự nhiên và ý đồ của người dùng.
 2. TRẢ LỜI ĐÚNG TRỌNG TÂM: Nếu người dùng hỏi cách dùng, hãy hướng dẫn chi tiết, dễ hiểu, thân thiện. Nếu người dùng yêu cầu làm việc (viết code, vẽ ảnh, video, kinh doanh), hãy thực thi ngay lập tức.
@@ -106,35 +106,32 @@ NGUYÊN TẮC HOẠT ĐỘNG:
       lower === 'help' ||
       lower === 'trợ giúp'
     ) {
-      const guideText = `🌟 HƯỚNG DẪN SỬ DỤNG AUREON PRIME OS v6.0:\n\n` +
-        `1. 🎯 RA LỆNH TRỰC TIẾP TẠI Ô TRUNG TÂM (AU CORE):\n` +
-        `   - Nhập bất kỳ yêu cầu nào bằng tiếng Việt tự nhiên và bấm ENTER hoặc nhấn THỰC THI NGAY.\n` +
-        `   - Ví dụ:\n` +
-        `     • Tạo ảnh: "tạo ảnh một phi hành gia trên sao Hỏa phong cách cyberpunk 8k"\n` +
-        `     • Viết code: "tạo app React quản lý chi tiêu cá nhân bằng Tailwind"\n` +
-        `     • Tạo video: "tạo video quảng cáo xe bay tương lai 60fps"\n` +
-        `     • Kinh doanh: "lập kế hoạch kiếm $10,000/tháng với dịch vụ AI Agency"\n` +
-        `     • Trò chuyện: hỏi bất kỳ câu hỏi nào về kiến thức, khoa học, đời sống.\n\n` +
-        `2. 🎙️ RA LỆNH BẰNG GIỌNG NÓI:\n` +
-        `   - Nhấn vào biểu tượng Micro ở bên phải hoặc cột IPHONE AGENT để nói tiếng Việt trực tiếp.\n\n` +
-        `3. 🚀 SỬ DỤNG 40 AI SIÊU PHÂN HỆ:\n` +
-        `   - Lướt xuống phần 40 Chức Năng (Hội Thoại, Tạo Ảnh/Video, Giọng Nói, Agent) -> bấm vào thẻ bất kỳ để mở cửa sổ tương tác chuyên sâu cho model đó.\n\n` +
-        `4. ⚡ FULL SUITE (40 TABS):\n` +
-        `   - Nhấn nút "FULL SUITE" trên thanh Header để chuyển sang giao diện 40 Tabs chuyên sâu với 50 AI Agents tự chủ!`;
+      const guideText = `HƯỚNG DẪN SỬ DỤNG AUREON PRIME STUDIO:\n\n` +
+        `1. RA LỆNH TRỰC TIẾP TẠI Ô TRUNG TÂM:\n` +
+        `   • Nhập yêu cầu bằng tiếng Việt và bấm ENTER hoặc nhấn THỰC THI NGAY.\n` +
+        `   • Tạo ảnh: "tạo ảnh một phi hành gia phong cách cyberpunk"\n` +
+        `   • Viết code: "tạo app React quản lý chi tiêu cá nhân bằng Tailwind"\n` +
+        `   • Kinh doanh: "lập kế hoạch triển khai dịch vụ AI Agency"\n\n` +
+        `2. RA LỆNH BẰNG GIỌNG NÓI:\n` +
+        `   • Nhấn biểu tượng Micro để nhập yêu cầu bằng giọng nói tiếng Việt.\n\n` +
+        `3. 40 PHÂN HỆ AI CHUYÊN BIỆT:\n` +
+        `   • Chọn bất kỳ thẻ chức năng nào bên dưới để mở bảng điều khiển tương tác và xuất kết quả.\n\n` +
+        `4. FULL SUITE (40 TABS):\n` +
+        `   • Nhấn "FULL SUITE" trên thanh Header để mở công cụ Tạo App -> Lưu -> Xuất .ZIP trọn bộ dự án.`;
 
       const res: GodModeResult = {
         type: 'text',
-        title: '📖 HƯỚNG DẪN SỬ DỤNG HỆ THỐNG AUREON PRIME',
+        title: 'HƯỚNG DẪN SỬ DỤNG HỆ THỐNG',
         content: guideText,
         executionTimeMs: Math.round(performance.now() - startTime),
-        modelUsed: 'Aureon Core Guide System',
+        modelUsed: 'Aureon Guide System',
       };
       this.cache.set(cleanKey, res);
       this.storeMemory(userCommand, res.content);
       return res;
     }
 
-    // ROUTE 1: TẠO ẢNH (Image Generation / Flux / Midjourney)
+    // ROUTE 1: TẠO ẢNH (Flux / Pollinations)
     if (
       lower.startsWith('tạo ảnh') ||
       lower.startsWith('ảnh') ||
@@ -144,22 +141,22 @@ NGUYÊN TẮC HOẠT ĐỘNG:
       lower.startsWith('flux') ||
       lower.startsWith('midjourney')
     ) {
-      const prompt = userCommand.replace(/^(tạo ảnh|ảnh|image|vẽ cho tôi|vẽ một|vẽ|flux|midjourney)/i, '').trim() || 'Aureon Prime God Mode Cyberpunk Quantum Core';
+      const prompt = userCommand.replace(/^(tạo ảnh|ảnh|image|vẽ cho tôi|vẽ một|vẽ|flux|midjourney)/i, '').trim() || 'Aureon Prime Cyberpunk Core';
       const imgUrl = this.callFlux(prompt);
       const res: GodModeResult = {
         type: 'image',
-        title: `🎨 FLUX PRO ULTRA HD: ${prompt.slice(0, 40)}`,
-        content: `ĐÃ RÕ! Đã khởi tạo hình ảnh lượng tử chất lượng 2048x2048 đỉnh cao cho prompt: "${prompt}".`,
+        title: `FLUX IMAGE GEN: ${prompt.slice(0, 40)}`,
+        content: `Đã khởi tạo hình ảnh từ mô tả: "${prompt}". Bạn có thể xem trước hoặc mở ảnh độ phân giải đầy đủ.`,
         mediaUrl: imgUrl,
         executionTimeMs: Math.round(performance.now() - startTime),
-        modelUsed: 'Flux 1.1 Pro / Emu Ultra 8K',
+        modelUsed: 'Pollinations Flux (1024x1024)',
       };
       this.cache.set(cleanKey, res);
       this.storeMemory(userCommand, res.content);
       return res;
     }
 
-    // ROUTE 2: TẠO VIDEO (Movie Gen / Sora / Runway)
+    // ROUTE 2: TẠO CONCEPT VIDEO
     if (
       lower.startsWith('tạo video') ||
       lower.startsWith('video') ||
@@ -167,22 +164,22 @@ NGUYÊN TẮC HOẠT ĐỘNG:
       lower.includes('sora') ||
       lower.includes('runway')
     ) {
-      const prompt = userCommand.replace(/^(tạo video|video|làm video|phim|sora|runway)/i, '').trim() || 'Aureon Prime Cinematic Motion 8K';
+      const prompt = userCommand.replace(/^(tạo video|video|làm video|phim|sora|runway)/i, '').trim() || 'Aureon Prime Cinematic Scene';
       const videoFrameUrl = this.callSora(prompt);
       const res: GodModeResult = {
         type: 'video',
-        title: `🎬 MOVIE GEN 8K / SORA: ${prompt.slice(0, 40)}`,
-        content: `ĐÃ RÕ! Đang render khung hình video 8K 60fps với độ sâu trường ảnh cinematic cho: "${prompt}".`,
+        title: `VIDEO KEYFRAME STUDIO: ${prompt.slice(0, 40)}`,
+        content: `Đã tạo khung hình concept chuẩn điện ảnh cho mô tả: "${prompt}".`,
         mediaUrl: videoFrameUrl,
         executionTimeMs: Math.round(performance.now() - startTime),
-        modelUsed: 'OpenAI Sora Studio & Movie Gen 8K',
+        modelUsed: 'Pollinations Flux • Storyboard Keyframe',
       };
       this.cache.set(cleanKey, res);
       this.storeMemory(userCommand, res.content);
       return res;
     }
 
-    // ROUTE 3: VIẾT CODE / TẠO APP / CODE GENIE / DEVIN
+    // ROUTE 3: VIẾT CODE / TẠO APP / CODE GENIE
     if (
       lower.includes('tạo app') ||
       lower.includes('viết code') ||
@@ -195,18 +192,18 @@ NGUYÊN TẮC HOẠT ĐỘNG:
       const codeOutput = await this.generateApp(userCommand);
       const res: GodModeResult = {
         type: 'code',
-        title: `⚡ DEVIN AI & CODE GENIE v6.0: ${userCommand.slice(0, 40)}`,
+        title: `SOVEREIGN CODE BUILDER: ${userCommand.slice(0, 40)}`,
         content: codeOutput,
         language: 'typescript',
         executionTimeMs: Math.round(performance.now() - startTime),
-        modelUsed: 'Devin AI & Claude 4.0 Opus & Llama-4 405B',
+        modelUsed: 'Gemini 2.5 Flash • Sovereign Code',
       };
       this.cache.set(cleanKey, res);
       this.storeMemory(userCommand, res.content);
       return res;
     }
 
-    // ROUTE 4: KINH DOANH / $500K EMPIRE / QUẢNG CÁO
+    // ROUTE 4: KINH DOANH / CHIẾN LƯỢC / QUẢNG CÁO
     if (
       lower.includes('kinh doanh') ||
       lower.includes('đế chế') ||
@@ -218,17 +215,17 @@ NGUYÊN TẮC HOẠT ĐỘNG:
       const businessPlan = await this.buildEmpire(userCommand);
       const res: GodModeResult = {
         type: 'business',
-        title: `👑 $500K ENTERPRISE STRATEGY`,
+        title: `CHIẾN LƯỢC VẬN HÀNH & KINH DOANH`,
         content: businessPlan,
         executionTimeMs: Math.round(performance.now() - startTime),
-        modelUsed: 'Business AI Advisor & Sovereign Chain Core',
+        modelUsed: 'Gemini 2.5 Flash • Business Strategy',
       };
       this.cache.set(cleanKey, res);
       this.storeMemory(userCommand, res.content);
       return res;
     }
 
-    // ROUTE 5: CLONE GIỌNG NÓI / ÂM THANH
+    // ROUTE 5: GIỌNG ĐỌC / ÂM THANH
     if (
       lower.includes('clone giọng') ||
       lower.includes('giọng đọc') ||
@@ -239,10 +236,10 @@ NGUYÊN TẮC HOẠT ĐỘNG:
       const voiceResult = this.cloneVoice(userCommand);
       const res: GodModeResult = {
         type: 'audio',
-        title: `🎙️ ELEVENLABS PRIME & NEURAL VOICE CLONE`,
+        title: `WEB SPEECH AUDIO ENGINE`,
         content: voiceResult,
         executionTimeMs: Math.round(performance.now() - startTime),
-        modelUsed: 'ElevenLabs Prime HD & Whisper v3',
+        modelUsed: 'Web Speech Synthesis (vi-VN)',
       };
       this.cache.set(cleanKey, res);
       this.storeMemory(userCommand, res.content);
@@ -253,10 +250,10 @@ NGUYÊN TẮC HOẠT ĐỘNG:
     const deepAnalysis = await this.understandContext(userCommand);
     const res: GodModeResult = {
       type: 'text',
-      title: `🧠 PHÂN TÍCH & GIẢI ĐÁP TOÀN DIỆN`,
+      title: `PHÂN TÍCH & GIẢI ĐÁP TOÀN DIỆN`,
       content: deepAnalysis,
       executionTimeMs: Math.round(performance.now() - startTime),
-      modelUsed: 'Llama-4 405B & GPT-5 Omni & Gemini 2.5 Pro',
+      modelUsed: 'Gemini 2.5 Flash • Sovereign Proxy',
     };
     this.cache.set(cleanKey, res);
     this.storeMemory(userCommand, res.content);
@@ -265,6 +262,7 @@ NGUYÊN TẮC HOẠT ĐỘNG:
 
   // Deep Context Understanding with Multi-Turn History & Real Backend AI
   async understandContext(cmd: string): Promise<string> {
+    let lastError = '';
     // 1. Gọi trực tiếp Gemini qua API Server của hệ thống
     try {
       const res = await fetch('/api/gemini/generate', {
@@ -272,16 +270,18 @@ NGUYÊN TẮC HOẠT ĐỘNG:
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           prompt: cmd,
-          model: 'gemini-3.7-flash',
+          model: 'gemini-2.5-flash',
           systemInstruction: this.systemPrompt,
         }),
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        const data = await res.json();
         const text = data?.text || data?.candidates?.[0]?.content?.parts?.[0]?.text;
         if (text && text.trim().length > 0) {
           return text;
         }
+      } else if (data?.error) {
+        lastError = data.error;
       }
     } catch (e: any) {
       console.warn('[GodModeEngine] Gemini direct error, trying gateway:', e);
@@ -297,61 +297,65 @@ NGUYÊN TẮC HOẠT ĐỘNG:
           taskType: 'auto',
         }),
       });
-      if (gwRes.ok) {
-        const gwData = await gwRes.json();
-        if (gwData?.text) {
-          return gwData.text;
-        }
+      const gwData = await gwRes.json().catch(() => ({}));
+      if (gwRes.ok && gwData?.text) {
+        return gwData.text;
+      } else if (!lastError && gwData?.error) {
+        lastError = gwData.error;
       }
     } catch (gwErr) {
       console.warn('[GodModeEngine] Gateway fallback failed:', gwErr);
     }
 
-    return `AUREON PRIME GOD MODE: Đã tiếp nhận và xử lý phân tích cho: "${cmd}". Vui lòng kiểm tra kết nối máy chủ để xem toàn văn kết quả.`;
+    if (lastError) {
+      return `Thông báo từ máy chủ AI: ${lastError}`;
+    }
+
+    return `Chưa thể kết nối trực tiếp tới máy chủ AI cho "${cmd}". Vui lòng kiểm tra GEMINI_API_KEY hoặc hạn mức gói sử dụng.`;
   }
 
   // Fast Flux Image Generator
   callFlux(prompt: string): string {
     const seed = Math.floor(Math.random() * 1000000);
     return `https://image.pollinations.ai/prompt/${encodeURIComponent(
-      prompt + ' ultra realistic 8k masterpiece cinematic lighting octane render photorealistic 3d unreal engine 5'
+      prompt + ' high quality detailed digital art'
     )}?model=flux&width=1024&height=1024&seed=${seed}&nologo=true`;
   }
 
-  // Sora Video Motion Generator
+  // Video Storyboard Keyframe Generator
   callSora(prompt: string): string {
     const seed = Math.floor(Math.random() * 1000000);
     return `https://image.pollinations.ai/prompt/${encodeURIComponent(
-      prompt + ' dynamic video frame 60fps motion blur cinematic sora quality hyper-detailed'
+      prompt + ' dynamic video keyframe cinematic lighting'
     )}?model=flux&width=1024&height=1024&seed=${seed}&nologo=true`;
   }
 
   // Generate Full Working React/TS App With Real AI Code Generation
   async generateApp(req: string): Promise<string> {
     const codeRes = await this.understandContext(
-      `Hãy viết mã nguồn hoàn chỉnh (Full Source Code) bằng TypeScript, React 19 và Tailwind CSS cho ứng dụng: "${req}". Yêu cầu: Đầy đủ component, state logic, xử lý sự kiện, giao diện chuyên nghiệp hiện đại, không viết code tóm tắt hay placeholder, trả về code hoàn chỉnh chạy được ngay.`
+      `Hãy viết mã nguồn hoàn chỉnh bằng TypeScript, React và Tailwind CSS cho ứng dụng: "${req}". Yêu cầu: Đầy đủ component, state logic, xử lý sự kiện rõ ràng, không placeholder.`
     );
     return codeRes;
   }
 
-  // Build Empire Strategy With Real AI Strategy Generation
+  // Build Business Strategy With Real AI Strategy Generation
   async buildEmpire(req: string): Promise<string> {
     const plan = await this.understandContext(
-      `Lập kế hoạch chiến lược và mô hình vận hành kinh doanh thực tế chi tiết cho: "${req}". Trình bày 4 trụ cột thực thi: Mô hình tăng trưởng doanh thu, Bộ máy tự động hóa AI, Quản trị dòng tiền và Chiến dịch marketing chuyển đổi cao.`
+      `Lập kế hoạch chiến lược và mô hình vận hành kinh doanh thực tế chi tiết cho: "${req}". Trình bày 4 trụ cột thực thi: Mô hình tăng trưởng doanh thu, Tự động hóa quy trình, Quản trị dòng tiền và Chiến dịch marketing.`
     );
     return plan;
   }
 
-  // Voice Clone
+  // Voice TTS
   cloneVoice(req: string): string {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(`ĐÃ RÕ! Lệnh ${req} đang được phát âm qua công nghệ Neural Voice Clone.`);
+      const u = new SpeechSynthesisUtterance(`Đang phát nội dung cho yêu cầu: ${req}`);
       u.lang = 'vi-VN';
-      u.rate = 1.1;
+      u.rate = 1.05;
       window.speechSynthesis.speak(u);
     }
-    return `🎙️ [NEURAL VOICE CLONE]: Đã trích xuất dấu vân giọng (Voice Fingerprint) 99.4% tương đồng. Đã đồng bộ giọng đọc vào ElevenLabs Prime Matrix.`;
+    return `Đã kích hoạt đọc giọng nói qua Web Speech Synthesis (vi-VN) cho yêu cầu: "${req}".`;
   }
 }
 

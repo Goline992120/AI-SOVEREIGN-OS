@@ -38,6 +38,8 @@ import {
   Sliders,
 } from 'lucide-react';
 import { metaAIService, ChatMessage, WebSearchResult } from '../services/metaAIService';
+import { FormattedAiText } from './FormattedAiText';
+import { FormattedAiText } from './FormattedAiText';
 
 export const MetaAIFeatures: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'chat' | 'image' | 'file' | 'search' | 'voice' | 'settings'>('chat');
@@ -103,6 +105,8 @@ export const MetaAIFeatures: React.FC = () => {
     'Bạn là Meta AI (phiên bản Llama-4-Maverick kết hợp Sovereign OS). Hãy trả lời tiếng Việt chuẩn xác, thông minh, hỗ trợ lập trình, phân tích và hướng dẫn chi tiết.'
   );
   const [savedMemories, setSavedMemories] = useState<Record<string, any>>({});
+  const [metaNotice, setMetaNotice] = useState<string | null>(null);
+  const [confirmClearMem, setConfirmClearMem] = useState<boolean>(false);
   const [newMemKey, setNewMemKey] = useState<string>('');
   const [newMemVal, setNewMemVal] = useState<string>('');
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
@@ -172,7 +176,8 @@ export const MetaAIFeatures: React.FC = () => {
       setSelectedImage(result.url);
       if (!presetPrompt) setImagePrompt('');
     } catch (err: any) {
-      alert('Không thể tạo ảnh: ' + (err?.message || err));
+      setMetaNotice('Không thể tạo ảnh: ' + (err?.message || err));
+      setTimeout(() => setMetaNotice(null), 4500);
     } finally {
       setIsGeneratingImage(false);
     }
@@ -187,7 +192,8 @@ export const MetaAIFeatures: React.FC = () => {
       const result = await metaAIService.analyzeFile(file);
       setFileAnalysisResult(result);
     } catch (err: any) {
-      alert('Lỗi phân tích tệp: ' + (err?.message || err));
+      setMetaNotice('Lỗi phân tích tệp: ' + (err?.message || err));
+      setTimeout(() => setMetaNotice(null), 4500);
     } finally {
       setIsAnalyzingFile(false);
     }
@@ -211,7 +217,8 @@ export const MetaAIFeatures: React.FC = () => {
       const results = await metaAIService.webSearch(query);
       setSearchResults(results);
     } catch (err: any) {
-      alert('Lỗi tìm kiếm: ' + (err?.message || err));
+      setMetaNotice('Lỗi tìm kiếm: ' + (err?.message || err));
+      setTimeout(() => setMetaNotice(null), 4500);
     } finally {
       setIsSearching(false);
     }
@@ -287,10 +294,11 @@ export const MetaAIFeatures: React.FC = () => {
   };
 
   const handleClearAllMemories = () => {
-    if (confirm('Bạn có chắc chắn muốn xóa toàn bộ bộ nhớ Meta AI?')) {
-      metaAIService.clearAllMemories();
-      setSavedMemories({});
-    }
+    metaAIService.clearAllMemories();
+    setSavedMemories({});
+    setConfirmClearMem(false);
+    setMetaNotice('Đã xóa toàn bộ bộ nhớ Meta AI.');
+    setTimeout(() => setMetaNotice(null), 3500);
   };
 
   return (
@@ -351,6 +359,15 @@ export const MetaAIFeatures: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {metaNotice && (
+        <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 text-xs flex items-center justify-between">
+          <span>{metaNotice}</span>
+          <button onClick={() => setMetaNotice(null)} className="text-white/70 hover:text-white font-bold cursor-pointer">
+            Đóng
+          </button>
+        </div>
+      )}
 
       {/* 6 Tabs Navigation Bar */}
       <div className="flex items-center space-x-2 overflow-x-auto pb-2 border-b border-white/10 scrollbar-none">
@@ -413,7 +430,7 @@ export const MetaAIFeatures: React.FC = () => {
                         : 'bg-black/60 border border-white/10 text-cyan-100 rounded-tl-none space-y-2'
                     }`}
                   >
-                    <p className="whitespace-pre-wrap">{msg.content}</p>
+                    <FormattedAiText text={msg.content} />
                     {msg.role === 'assistant' && (
                       <div className="flex items-center justify-end space-x-2 pt-2 border-t border-white/5 text-[11px] text-white/40">
                         <button
@@ -770,9 +787,9 @@ export const MetaAIFeatures: React.FC = () => {
                     <Sparkles className="w-4 h-4 text-cyan-400" />
                     <h5 className="text-sm font-bold text-white">Báo Cáo Phân Tích Chuyên Sâu Meta AI</h5>
                   </div>
-                  <p className="text-xs sm:text-sm text-cyan-100 whitespace-pre-wrap leading-relaxed">
-                    {fileAnalysisResult.analysis}
-                  </p>
+                  <div className="text-xs sm:text-sm text-cyan-100">
+                    <FormattedAiText text={fileAnalysisResult.analysis} />
+                  </div>
                 </div>
               </div>
             </div>
@@ -845,9 +862,9 @@ export const MetaAIFeatures: React.FC = () => {
                     <span>Đọc Tóm Tắt</span>
                   </button>
                 </div>
-                <p className="text-xs sm:text-sm text-cyan-100 leading-relaxed whitespace-pre-wrap">
-                  {searchResults.summary}
-                </p>
+                <div className="text-xs sm:text-sm text-cyan-100">
+                  <FormattedAiText text={searchResults.summary} />
+                </div>
               </div>
 
               {/* Source List */}
@@ -973,9 +990,9 @@ export const MetaAIFeatures: React.FC = () => {
 
               {voiceResponse ? (
                 <div className="bg-black/50 border border-white/10 rounded-xl p-4 space-y-3">
-                  <p className="text-xs sm:text-sm text-cyan-100 leading-relaxed whitespace-pre-wrap">
-                    {voiceResponse}
-                  </p>
+                  <div className="text-xs sm:text-sm text-cyan-100">
+                    <FormattedAiText text={voiceResponse} />
+                  </div>
                   <div className="flex items-center justify-end space-x-2 pt-2 border-t border-white/5">
                     <button
                       onClick={() => handleSpeakText(voiceResponse)}
@@ -1055,12 +1072,29 @@ export const MetaAIFeatures: React.FC = () => {
                 <span>Bộ Nhớ Ngữ Cảnh Meta AI ({Object.keys(savedMemories).length})</span>
               </h3>
               {Object.keys(savedMemories).length > 0 && (
-                <button
-                  onClick={handleClearAllMemories}
-                  className="text-[11px] text-red-400 hover:underline cursor-pointer"
-                >
-                  Xóa tất cả
-                </button>
+                !confirmClearMem ? (
+                  <button
+                    onClick={() => setConfirmClearMem(true)}
+                    className="text-[11px] text-red-400 hover:underline cursor-pointer"
+                  >
+                    Xóa tất cả
+                  </button>
+                ) : (
+                  <div className="flex items-center space-x-2">
+                    <button
+                      onClick={handleClearAllMemories}
+                      className="text-[11px] px-2 py-0.5 rounded bg-red-500 text-white font-bold cursor-pointer"
+                    >
+                      Xác nhận xóa
+                    </button>
+                    <button
+                      onClick={() => setConfirmClearMem(false)}
+                      className="text-[11px] text-white/60 hover:text-white cursor-pointer"
+                    >
+                      Hủy
+                    </button>
+                  </div>
+                )
               )}
             </div>
 

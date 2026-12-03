@@ -656,7 +656,7 @@ export const INITIAL_50_AI_ARMY: AiSoldier[] = [
     provider: 'LlamaIndex',
     enabled: true,
     status: 'WORKING',
-    currentTask: 'Truy xuất bộ nhớ 52,400 Embeddings',
+    currentTask: 'Truy xuất ngữ cảnh VFS & tài liệu cục bộ',
     latencyMs: 25,
     tokensProcessed: 275000,
     color: '#8b5cf6',

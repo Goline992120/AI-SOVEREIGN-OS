@@ -1,10 +1,14 @@
+from functools import lru_cache
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from app.services.gemini_argon import GeminiArgonService
 
 router = APIRouter()
-gemini_service = GeminiArgonService()
+
+@lru_cache(maxsize=1)
+def get_gemini_service() -> GeminiArgonService:
+    return GeminiArgonService()
 
 class ChatRequest(BaseModel):
     prompt: str
@@ -13,13 +17,17 @@ class ChatRequest(BaseModel):
 
 @router.post("/stream")
 async def chat_stream(request: ChatRequest):
+    try:
+        gemini_service = get_gemini_service()
+    except ValueError as err:
+        raise HTTPException(status_code=503, detail=str(err))
+
     async def event_generator():
         async for text_chunk in gemini_service.stream_chat_response(
             contents=[request.prompt],
             system_instruction=request.system_instruction,
             temperature=request.temperature
         ):
-            # Format chuẩn SSE
             yield f"data: {text_chunk}\n\n"
         yield "data: [DONE]\n\n"
 
