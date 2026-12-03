@@ -25,6 +25,38 @@ export const AppExportTab: React.FC = () => {
   const [isExportingZip, setIsExportingZip] = useState(false);
   const [exportProgress, setExportProgress] = useState<string>('');
   const [devicePreview, setDevicePreview] = useState<'iphone' | 'desktop' | 'android'>('iphone');
+  const [selectedUrlType, setSelectedUrlType] = useState<'official' | 'dev' | 'shared'>('official');
+
+  const urlOptions = {
+    official: {
+      id: 'official' as const,
+      title: 'Tên Miền Chính Thức (sovereig.ai.studio)',
+      url: 'https://sovereig.ai.studio/',
+      badge: 'Official Custom Domain',
+      tagColor: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/60',
+      description: 'Tên miền chính thức của Sovereign OS & Studio Lập Trình Siêu Trí Tuệ AI.'
+    },
+    dev: {
+      id: 'dev' as const,
+      title: 'Cloud Run Dev Preview',
+      url: 'https://ais-dev-vhth6irgecymdwblrmr4oe-242634554274.asia-southeast1.run.app/',
+      badge: 'AI Studio Dev Run',
+      tagColor: 'bg-cyan-500/20 text-cyan-300 border-cyan-400/60',
+      description: 'Môi trường phát triển và kiểm thử thực tế của Google AI Studio (Active 24/7).'
+    },
+    shared: {
+      id: 'shared' as const,
+      title: 'Cloud Run Production Shared',
+      url: 'https://ais-pre-vhth6irgecymdwblrmr4oe-242634554274.asia-southeast1.run.app/',
+      badge: 'Public Shared Run',
+      tagColor: 'bg-purple-500/20 text-purple-300 border-purple-400/60',
+      description: 'Bản phân phối chia sẻ trực tiếp tới người dùng và khách hàng.'
+    }
+  };
+
+  const currentUrlItem = urlOptions[selectedUrlType];
+  const activeUrl = currentUrlItem.url;
+  const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=360x360&data=${encodeURIComponent(activeUrl)}`;
 
   const copyToClipboard = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
@@ -176,88 +208,136 @@ app.on('window-all-closed', () => {
 
   return (
     <div className="space-y-6">
-      {/* Top Direct App Link Banner (Public URL) */}
-      <div className="p-5 rounded-2xl bg-gradient-to-r from-blue-950 via-indigo-950 to-cyan-950 border border-cyan-400/50 shadow-2xl space-y-4">
+      {/* Top Direct App Link Banner (Public URL & QR Code) */}
+      <div className="p-5 rounded-2xl bg-gradient-to-r from-blue-950/80 via-slate-900 to-cyan-950/80 border border-cyan-400/50 shadow-2xl space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center space-x-3">
             <div className="p-2.5 rounded-xl bg-gradient-to-br from-cyan-400 to-blue-600 text-black font-bold shadow-lg shrink-0">
               <Globe className="w-6 h-6" />
             </div>
             <div>
-              <div className="flex items-center space-x-2">
+              <div className="flex items-center space-x-2 flex-wrap">
                 <h2 className="text-base sm:text-lg font-bold text-white tracking-wide">
-                  Đường Link Trực Tiếp Của Ứng Dụng (Live Public URL)
+                  Đường Link &amp; Tên Miền Trực Tiếp Của Ứng Dụng
                 </h2>
-                <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] font-mono border border-emerald-500/40 font-bold">
-                  ● Trực Tuyến 24/7
+                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono border font-bold ${currentUrlItem.tagColor}`}>
+                  ● {currentUrlItem.badge}
                 </span>
               </div>
               <p className="text-xs text-white/70 mt-0.5">
-                Bất kỳ ai mở đường link này đều có thể truy cập toàn bộ tính năng trên Máy tính, iPhone và Android mà không cần cài đặt thêm.
+                {currentUrlItem.description}
               </p>
             </div>
           </div>
-        </div>
 
-        {/* URL Box & Actions */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
-          <div className="relative flex-1">
-            <input
-              type="text"
-              readOnly
-              value="https://ais-dev-4sfsxac6h73u4sixirefwd-242634554274.asia-southeast1.run.app/"
-              className="w-full pl-4 pr-10 py-3 bg-black/90 border border-cyan-500/50 rounded-xl text-xs sm:text-sm font-mono text-cyan-200 focus:outline-hidden select-all shadow-inner"
-            />
-            <ExternalLink className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-cyan-400/60 pointer-events-none" />
-          </div>
-
-          <div className="flex items-center space-x-2 shrink-0">
+          {/* URL Type Switcher */}
+          <div className="flex items-center space-x-1.5 bg-black/60 p-1 rounded-xl border border-white/10 shrink-0 self-start sm:self-auto">
             <button
-              onClick={() => {
-                navigator.clipboard.writeText('https://ais-dev-4sfsxac6h73u4sixirefwd-242634554274.asia-southeast1.run.app/');
-                setCopiedSection('shared-url');
-                setTimeout(() => setCopiedSection(null), 3000);
-              }}
-              className="flex-1 sm:flex-none px-5 py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-black font-bold text-xs flex items-center justify-center space-x-2 transition-all cursor-pointer shadow-lg shadow-cyan-500/25"
+              onClick={() => setSelectedUrlType('official')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                selectedUrlType === 'official'
+                  ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-black shadow-md shadow-emerald-500/30'
+                  : 'text-white/60 hover:text-white hover:bg-white/5'
+              }`}
             >
-              {copiedSection === 'shared-url' ? (
-                <>
-                  <CheckCircle2 className="w-4 h-4 text-black" />
-                  <span>ĐÃ SAO CHÉP LINK!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-4 h-4" />
-                  <span>SAO CHÉP LINK</span>
-                </>
-              )}
+              🌐 sovereig.ai.studio
             </button>
-
-            <a
-              href="https://ais-dev-4sfsxac6h73u4sixirefwd-242634554274.asia-southeast1.run.app/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs flex items-center justify-center space-x-1.5 transition-all cursor-pointer border border-white/10 shrink-0"
-              title="Mở ứng dụng trong tab mới"
+            <button
+              onClick={() => setSelectedUrlType('dev')}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                selectedUrlType === 'dev'
+                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/50 font-bold'
+                  : 'text-white/60 hover:text-white hover:bg-white/5'
+              }`}
             >
-              <span>Mở Tab Mới</span>
-              <ExternalLink className="w-4 h-4 text-white/80" />
-            </a>
+              Dev Preview
+            </button>
+            <button
+              onClick={() => setSelectedUrlType('shared')}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                selectedUrlType === 'shared'
+                  ? 'bg-purple-500/20 text-purple-300 border border-purple-400/50 font-bold'
+                  : 'text-white/60 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              Shared Pre
+            </button>
           </div>
         </div>
 
-        {/* Mobile & QR Shortcut */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-[11px] text-white/60">
-          <span>📱 Hoạt động hoàn hảo trên iPhone Safari & Android Chrome</span>
-          <div className="flex items-center space-x-3">
-            <a
-              href="https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=https%3A%2F%2Fais-dev-4sfsxac6h73u4sixirefwd-242634554274.asia-southeast1.run.app%2F"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-cyan-400 hover:text-cyan-300 font-medium underline flex items-center space-x-1"
-            >
-              <span>Xem Mã QR Quét Trên Điện Thoại ↗</span>
-            </a>
+        {/* URL Box & Actions & Live QR Code */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center pt-1">
+          <div className="md:col-span-8 space-y-3">
+            <div className="relative">
+              <input
+                type="text"
+                readOnly
+                value={activeUrl}
+                className="w-full pl-4 pr-10 py-3 bg-black/90 border border-cyan-500/50 rounded-xl text-xs sm:text-sm font-mono text-cyan-200 focus:outline-hidden select-all shadow-inner"
+              />
+              <ExternalLink className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-cyan-400/60 pointer-events-none" />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => copyToClipboard(activeUrl, 'shared-url')}
+                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-black font-bold text-xs flex items-center justify-center space-x-2 transition-all cursor-pointer shadow-lg shadow-cyan-500/25"
+              >
+                {copiedSection === 'shared-url' ? (
+                  <>
+                    <CheckCircle2 className="w-4 h-4 text-black" />
+                    <span>ĐÃ SAO CHÉP LIÊN KẾT!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4" />
+                    <span>SAO CHÉP LIÊN KẾT</span>
+                  </>
+                )}
+              </button>
+
+              <a
+                href={activeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs flex items-center justify-center space-x-1.5 transition-all cursor-pointer border border-white/10"
+                title="Mở liên kết trong tab mới"
+              >
+                <span>Mở Trong Tab Mới</span>
+                <ExternalLink className="w-4 h-4 text-white/80" />
+              </a>
+
+              <span className="text-[11px] text-emerald-400 font-mono flex items-center space-x-1 ml-auto">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span>HTTPS 256-bit SSL Bảo Mật</span>
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-[11px] text-white/60">
+              <span>📱 Quét mã QR bên cạnh bằng Camera iPhone hoặc Android để mở ứng dụng tức thì</span>
+              <a
+                href={qrCodeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-cyan-400 hover:text-cyan-300 font-medium underline flex items-center space-x-1"
+              >
+                <span>Mở ảnh QR toàn màn hình ↗</span>
+              </a>
+            </div>
+          </div>
+
+          {/* Embedded QR Code Card */}
+          <div className="md:col-span-4 flex items-center justify-center">
+            <div className="bg-white p-3 rounded-2xl shadow-xl flex flex-col items-center border-2 border-cyan-400/60 max-w-[190px]">
+              <img
+                src={qrCodeUrl}
+                alt="QR Code"
+                className="w-36 h-36 object-contain rounded-lg"
+              />
+              <p className="text-[10px] text-black/80 font-bold mt-1 text-center font-mono">
+                Quét Mở sovereig.ai.studio
+              </p>
+            </div>
           </div>
         </div>
       </div>
@@ -309,7 +389,7 @@ app.on('window-all-closed', () => {
         )}
       </div>
 
-      {/* Main Grid: Platforms Details + Live Mockup Simulator */}
+      {/* Main Grid: Platforms Details + Live Device Preview */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left 7 Cols: Platforms List & Build Guides */}
         <div className="lg:col-span-7 space-y-4">
@@ -435,7 +515,7 @@ docker run -d -p 3000:3000 -e GEMINI_API_KEY="your_api_key" --name ai-app ai-cod
           </div>
         </div>
 
-        {/* Right 5 Cols: Live Device Mockup Simulator */}
+        {/* Right 5 Cols: Live Device Preview */}
         <div className="lg:col-span-5 bg-[#121214] border border-white/10 rounded-2xl p-5 shadow-2xl flex flex-col items-center justify-between space-y-4">
           <div className="w-full flex items-center justify-between">
             <h3 className="text-xs font-bold uppercase tracking-wider text-white flex items-center space-x-1.5">

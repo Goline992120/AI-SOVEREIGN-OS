@@ -6,11 +6,15 @@
 ---
 
 ## 🚀 I. ĐƯỜNG LINK TRỰC TIẾP CÔNG BỐ (LIVE APP URL)
-- **URL Ứng Dụng Chạy Trực Tuyến 24/7:**  
-  `https://ais-dev-4sfsxac6h73u4sixirefwd-242634554274.asia-southeast1.run.app/`
-- **Mã QR quét nhanh trên iPhone / Android:**  
-  `https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=https%3A%2F%2Fais-dev-4sfsxac6h73u4sixirefwd-242634554274.asia-southeast1.run.app%2F`
-- **Khả năng tương thích:** Chạy mượt mà trên mọi thiết bị (Máy tính Windows, Mac, Linux, iPhone Safari, iPad, Android).
+- **Tên Miền Chính Thức (Official Domain):**  
+  `https://sovereig.ai.studio/`
+- **URL Hệ Thống AI Studio Development (Live 24/7):**  
+  `https://ais-dev-vhth6irgecymdwblrmr4oe-242634554274.asia-southeast1.run.app`
+- **URL Chia Sẻ Trực Tuyến (Production Shared):**  
+  `https://ais-pre-vhth6irgecymdwblrmr4oe-242634554274.asia-southeast1.run.app`
+- **Mã QR Quét Nhanh Trên iPhone / Android (Trực Tiếp https://sovereig.ai.studio/):**  
+  `https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=https%3A%2F%2Fsovereig.ai.studio%2F`
+- **Khả Năng Tương Thích:** Chạy mượt mà trên mọi thiết bị (Máy tính Windows, Mac, Linux, iPhone Safari, iPad, Android Chrome PWA).
 
 ---
 

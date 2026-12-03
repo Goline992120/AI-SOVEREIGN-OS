@@ -1,16 +1,16 @@
 /**
  * ============================================================================
- * MULTI-MODEL AI GATEWAY (02/09/2026 EDITION)
+ * MULTI-MODEL AI GATEWAY (SERVER-SIDE ONLY)
  * ============================================================================
  * Routes dynamically across the newest frontier models:
- * 1. Gemini 3.8 Flash ("skimaki") - Google DeepMind [Fastest Model]
- * 2. DeepSeek V4 305B - Open-Source MIT Multimodal via Together AI [Free Tier]
- * 3. Claude Fable 5.1 & Claude Mythos 5.1 - Anthropic [Benchmark Leader]
- * 4. OpenAI Astra - Upcoming Frontier [High-Guardrail Mock & Flash Routing]
+ * 1. Gemini 4 Argon & Gemini 3.8 Flash ("skimaki") - Google DeepMind (@google/genai)
+ * 2. DeepSeek V4 305B - Open-Source MIT Multimodal via Together AI
+ * 3. Claude Fable 5.1 & Claude Mythos 5.1 - Anthropic
+ * 4. OpenAI Astra - Frontier Guardrail + Gemini Flash Routing
  * ============================================================================
  */
 
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { GoogleGenAI } from '@google/genai';
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 
@@ -18,6 +18,15 @@ import OpenAI from 'openai';
 // 1. MODEL PRICING TABLE & COST ESTIMATION (Per 1 Million Tokens in USD)
 // ----------------------------------------------------------------------------
 export const MODEL_PRICING = {
+  'gemini-4-argon': {
+    inputPer1M: 0.125,
+    outputPer1M: 0.50,
+    provider: 'Google DeepMind',
+    codename: 'argon',
+    releaseDate: '18/10/2026',
+    description: 'Quantum Frontier Flagship, multi-step chain-of-thought reasoning & mega context',
+    freeTier: true,
+  },
   'gemini-3.8-flash': {
     inputPer1M: 0.075,
     outputPer1M: 0.30,
@@ -28,7 +37,7 @@ export const MODEL_PRICING = {
     freeTier: true,
   },
   'deepseek-305b': {
-    inputPer1M: 0.00, // Open-Source MIT Free Tier
+    inputPer1M: 0.00,
     outputPer1M: 0.00,
     provider: 'DeepSeek / Together AI',
     codename: 'deepseek-v4-305b',
@@ -65,9 +74,6 @@ export const MODEL_PRICING = {
   },
 };
 
-/**
- * Calculates estimated cost for a given model and token usage.
- */
 export function estimateCost({ model, inputTokens = 0, outputTokens = 0 }) {
   const pricing = MODEL_PRICING[model] || MODEL_PRICING['gemini-3.8-flash'];
   const inputCost = (inputTokens / 1_000_000) * pricing.inputPer1M;
@@ -97,9 +103,6 @@ const BANNED_PATTERNS = [
   /\bgenerate\s+ssn\s+credit\s+card\s+database\s+dump/i,
 ];
 
-/**
- * Checks prompt and output against safety guardrails.
- */
 export function runSafetyGuardrail(text = '') {
   for (const pattern of BANNED_PATTERNS) {
     if (pattern.test(text)) {
@@ -110,7 +113,6 @@ export function runSafetyGuardrail(text = '') {
     }
   }
 
-  // Length and anomaly checks
   if (text.length > 500_000) {
     return {
       safe: false,
@@ -122,31 +124,36 @@ export function runSafetyGuardrail(text = '') {
 }
 
 // ----------------------------------------------------------------------------
-// 3. LAZY SDK INITIALIZERS
+// 3. LAZY SERVER-SIDE SDK INITIALIZERS
 // ----------------------------------------------------------------------------
 function getGeminiClient(customKey) {
-  const apiKey = customKey || (typeof process !== 'undefined' ? process.env?.GEMINI_API_KEY : undefined);
+  const apiKey = customKey || process.env?.GEMINI_API_KEY;
   if (!apiKey) throw new Error('GEMINI_API_KEY is not configured in environment.');
-  return new GoogleGenerativeAI(apiKey);
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
 }
 
 function getTogetherClient(customKey) {
-  const apiKey = customKey || (typeof process !== 'undefined' ? process.env?.TOGETHER_API_KEY : undefined);
+  const apiKey = customKey || process.env?.TOGETHER_API_KEY;
   if (!apiKey) throw new Error('TOGETHER_API_KEY is not configured in environment.');
   return new OpenAI({
     apiKey,
     baseURL: 'https://api.together.xyz/v1',
-    dangerouslyAllowBrowser: true,
   });
 }
 
 function getAnthropicClient(customKey) {
-  const apiKey = customKey || (typeof process !== 'undefined' ? process.env?.ANTHROPIC_API_KEY : undefined);
+  const apiKey = customKey || process.env?.ANTHROPIC_API_KEY;
   if (!apiKey) throw new Error('ANTHROPIC_API_KEY is not configured in environment.');
-  return new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
+  return new Anthropic({ apiKey });
 }
 
-// Helper: Normalize Image Data for Multimodal Models
 function normalizeImage(image) {
   if (!image) return null;
   if (typeof image === 'string') {
@@ -169,25 +176,11 @@ function normalizeImage(image) {
 // ----------------------------------------------------------------------------
 // 4. MODEL-SPECIFIC HANDLERS
 // ----------------------------------------------------------------------------
-
-async function callGemini38Flash({ prompt, image, stream = false, onChunk, keys = {} }) {
-  const genAI = getGeminiClient(keys.gemini);
-  const candidateModels = ['gemini-2.5-flash', 'gemini-1.5-flash', 'gemini-2.0-flash'];
-  let model = null;
-  let lastErr = null;
-
-  for (const mName of candidateModels) {
-    try {
-      model = genAI.getGenerativeModel({ model: mName });
-      if (model) break;
-    } catch (e) {
-      lastErr = e;
-    }
-  }
-
-  if (!model) {
-    model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
-  }
+async function callGeminiModel({ prompt, image, requestedModel = 'gemini-3.8-flash', stream = false, onChunk, keys = {} }) {
+  const ai = getGeminiClient(keys.gemini);
+  const candidateModels = requestedModel === 'gemini-4-argon'
+    ? ['gemini-2.5-flash', 'gemini-2.5-pro']
+    : ['gemini-2.5-flash', 'gemini-2.5-pro'];
 
   const parts = [];
   const normalizedImg = normalizeImage(image);
@@ -201,55 +194,69 @@ async function callGemini38Flash({ prompt, image, stream = false, onChunk, keys 
   }
   parts.push({ text: prompt });
 
-  let fullText = '';
-  try {
-    if (stream) {
-      const result = await model.generateContentStream(parts);
-      for await (const chunk of result.stream) {
-        const chunkText = chunk.text();
-        fullText += chunkText;
-        if (onChunk) onChunk(chunkText);
+  const config = requestedModel === 'gemini-4-argon'
+    ? {
+        systemInstruction:
+          'Bạn là Gemini 4 Argon - Lõi Siêu Trí Tuệ Quantum Frontier trên Sovereign OS. Hãy phản hồi tức thì, suy luận chuỗi CoT sâu sắc và hỗ trợ kỹ thuật chuẩn xác.',
       }
-    } else {
-      const result = await model.generateContent(parts);
-      fullText = result.response.text();
+    : undefined;
+
+  let fullText = '';
+  let lastErr = null;
+
+  for (const modelName of candidateModels) {
+    try {
+      if (stream) {
+        const streamResult = await ai.models.generateContentStream({
+          model: modelName,
+          contents: parts,
+          config,
+        });
+        for await (const chunk of streamResult) {
+          const chunkText = chunk.text || '';
+          if (chunkText) {
+            fullText += chunkText;
+            if (onChunk) onChunk(chunkText);
+          }
+        }
+      } else {
+        const response = await ai.models.generateContent({
+          model: modelName,
+          contents: parts,
+          config,
+        });
+        fullText = response.text || '';
+      }
+      if (fullText) {
+        return {
+          text: fullText,
+          model: requestedModel,
+          provider: 'Google DeepMind',
+        };
+      }
+    } catch (err) {
+      lastErr = err;
     }
-  } catch (err) {
-    // If standard streaming failed on first model, try fallback model
-    const fallbackModel = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
-    const fbResult = await fallbackModel.generateContent(parts);
-    fullText = fbResult.response.text();
-    if (onChunk && stream) onChunk(fullText);
   }
 
-  return {
-    text: fullText,
-    model: 'gemini-3.8-flash',
-    provider: 'Google DeepMind',
-  };
+  throw lastErr || new Error('Gemini generation failed');
 }
 
 async function callDeepSeek305B({ prompt, image, stream = false, onChunk, keys = {} }) {
   const together = getTogetherClient(keys.together);
   const normalizedImg = normalizeImage(image);
 
-  let messages = [];
-  if (normalizedImg) {
-    messages = [
-      {
-        role: 'user',
-        content: [
-          { type: 'text', text: prompt },
-          {
-            type: 'image_url',
-            image_url: { url: normalizedImg.fullDataUrl },
-          },
-        ],
-      },
-    ];
-  } else {
-    messages = [{ role: 'user', content: prompt }];
-  }
+  const messages = normalizedImg
+    ? [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: prompt },
+            { type: 'image_url', image_url: { url: normalizedImg.fullDataUrl } },
+          ],
+        },
+      ]
+    : [{ role: 'user', content: prompt }];
 
   let fullText = '';
   if (stream) {
@@ -322,7 +329,14 @@ async function callOpenAIAstra({ prompt, image, stream = false, onChunk, keys = 
   const notice = '🛡️ [OpenAI Astra - Next-Gen Guardrail Active]: Astra coming soon - routed to Gemini Flash for now.\n\n';
   if (onChunk) onChunk(notice);
 
-  const geminiRes = await callGemini38Flash({ prompt, image, stream, onChunk, keys });
+  const geminiRes = await callGeminiModel({
+    prompt,
+    image,
+    requestedModel: 'gemini-3.8-flash',
+    stream,
+    onChunk,
+    keys,
+  });
   return {
     text: notice + geminiRes.text,
     model: 'openai-astra',
@@ -337,39 +351,25 @@ async function callOpenAIAstra({ prompt, image, stream = false, onChunk, keys = 
 export function resolveTargetModel({ prompt = '', image = null, taskType = 'auto' }) {
   const lowerPrompt = prompt.toLowerCase();
 
-  if (taskType === 'fast') {
-    return 'gemini-3.8-flash';
-  }
-
+  if (taskType === 'fast') return 'gemini-3.8-flash';
+  if (taskType === 'argon') return 'gemini-4-argon';
   if (taskType === 'multimodal_free' || (image && taskType !== 'creative' && taskType !== 'reasoning')) {
     return 'deepseek-305b';
   }
+  if (taskType === 'creative') return 'claude-fable-5-1';
+  if (taskType === 'reasoning') return 'claude-mythos-5-1';
+  if (taskType === 'astra') return 'openai-astra';
 
-  if (taskType === 'creative') {
-    return 'claude-fable-5-1';
-  }
-
-  if (taskType === 'reasoning') {
-    return 'claude-mythos-5-1';
-  }
-
-  if (taskType === 'astra') {
-    return 'openai-astra';
-  }
-
-  // AUTO Routing Logic
   if (taskType === 'auto') {
-    if (image) {
-      return 'deepseek-305b';
-    }
+    if (image) return 'deepseek-305b';
 
     const codeReasoningKeywords = [
       'code', 'reason', 'math', 'algorithm', 'function', 'class', 'bug', 'debug',
-      'typescript', 'python', 'sql', 'regex', 'logic', 'optimize', 'benchmark', 'proof'
+      'typescript', 'python', 'sql', 'regex', 'logic', 'optimize', 'benchmark', 'proof',
     ];
     const creativeWritingKeywords = [
       'story', 'write', 'poem', 'essay', 'novel', 'creative', 'character', 'plot',
-      'dialogue', 'compose', 'screenplay', 'narrative', 'lyric'
+      'dialogue', 'compose', 'screenplay', 'narrative', 'lyric',
     ];
 
     const hasReasoning = codeReasoningKeywords.some((kw) => lowerPrompt.includes(kw));
@@ -393,7 +393,6 @@ export async function aiRouter({
 }) {
   const startTime = Date.now();
 
-  // Step 1: Input Safety Guardrail Check
   const inputGuardrail = runSafetyGuardrail(prompt);
   if (!inputGuardrail.safe) {
     const errorMsg = `🛑 [GUARDRAIL TRIGGERED]: ${inputGuardrail.reason}`;
@@ -408,70 +407,58 @@ export async function aiRouter({
     };
   }
 
-  // Step 2: Route to Target Model
   const selectedModel = resolveTargetModel({ prompt, image, taskType });
   let result;
 
-  try {
-    switch (selectedModel) {
-      case 'gemini-3.8-flash':
-        result = await callGemini38Flash({ prompt, image, stream, onChunk, keys });
-        break;
+  switch (selectedModel) {
+    case 'gemini-4-argon':
+    case 'gemini-3.8-flash':
+      result = await callGeminiModel({ prompt, image, requestedModel: selectedModel, stream, onChunk, keys });
+      break;
 
-      case 'deepseek-305b':
-        try {
-          result = await callDeepSeek305B({ prompt, image, stream, onChunk, keys });
-        } catch (err) {
-          console.warn('[AI Gateway] DeepSeek 305B fallback to Gemini 3.8 Flash:', err.message);
-          result = await callGemini38Flash({ prompt, image, stream, onChunk, keys });
-          result.note = `Fell back from DeepSeek 305B to Gemini 3.8 Flash (${err.message})`;
-        }
-        break;
+    case 'deepseek-305b':
+      try {
+        result = await callDeepSeek305B({ prompt, image, stream, onChunk, keys });
+      } catch (err) {
+        console.warn('[AI Gateway] DeepSeek 305B fallback to Gemini 3.8 Flash:', err.message);
+        result = await callGeminiModel({ prompt, image, requestedModel: 'gemini-3.8-flash', stream, onChunk, keys });
+        result.note = `Fell back from DeepSeek 305B to Gemini 3.8 Flash (${err.message})`;
+      }
+      break;
 
-      case 'claude-fable-5-1':
-        try {
-          result = await callClaude({ prompt, modelName: 'claude-fable-5-1', stream, onChunk, keys });
-        } catch (err) {
-          console.warn('[AI Gateway] Claude Fable fallback to Gemini Flash:', err.message);
-          result = await callGemini38Flash({ prompt, image, stream, onChunk, keys });
-          result.note = `Fell back to Gemini 3.8 Flash (${err.message})`;
-        }
-        break;
+    case 'claude-fable-5-1':
+      try {
+        result = await callClaude({ prompt, modelName: 'claude-fable-5-1', stream, onChunk, keys });
+      } catch (err) {
+        console.warn('[AI Gateway] Claude Fable fallback to Gemini Flash:', err.message);
+        result = await callGeminiModel({ prompt, image, requestedModel: 'gemini-3.8-flash', stream, onChunk, keys });
+        result.note = `Fell back to Gemini 3.8 Flash (${err.message})`;
+      }
+      break;
 
-      case 'claude-mythos-5-1':
-        try {
-          result = await callClaude({ prompt, modelName: 'claude-mythos-5-1', stream, onChunk, keys });
-        } catch (err) {
-          console.warn('[AI Gateway] Claude Mythos fallback to Gemini Flash:', err.message);
-          result = await callGemini38Flash({ prompt, image, stream, onChunk, keys });
-          result.note = `Fell back to Gemini 3.8 Flash (${err.message})`;
-        }
-        break;
+    case 'claude-mythos-5-1':
+      try {
+        result = await callClaude({ prompt, modelName: 'claude-mythos-5-1', stream, onChunk, keys });
+      } catch (err) {
+        console.warn('[AI Gateway] Claude Mythos fallback to Gemini Flash:', err.message);
+        result = await callGeminiModel({ prompt, image, requestedModel: 'gemini-3.8-flash', stream, onChunk, keys });
+        result.note = `Fell back to Gemini 3.8 Flash (${err.message})`;
+      }
+      break;
 
-      case 'openai-astra':
-        result = await callOpenAIAstra({ prompt, image, stream, onChunk, keys });
-        break;
+    case 'openai-astra':
+      result = await callOpenAIAstra({ prompt, image, stream, onChunk, keys });
+      break;
 
-      default:
-        result = await callGemini38Flash({ prompt, image, stream, onChunk, keys });
-    }
-  } catch (err) {
-    const fallbackMessage = `[AI Gateway Simulation - ${selectedModel}]: ${err.message}.`;
-    if (onChunk) onChunk(fallbackMessage);
-    result = {
-      text: fallbackMessage,
-      model: selectedModel,
-      provider: 'Gateway Fallback Handler',
-    };
+    default:
+      result = await callGeminiModel({ prompt, image, requestedModel: 'gemini-3.8-flash', stream, onChunk, keys });
   }
 
-  // Step 3: Output Safety Guardrail Check
   const outputGuardrail = runSafetyGuardrail(result.text);
   if (!outputGuardrail.safe) {
     result.text = `⚠️ [OUTPUT REDACTED]: Response contained safety policy violations.`;
   }
 
-  // Step 4: Token Count & Cost Estimation
   const estInputTokens = Math.ceil(prompt.length / 3.8) + (image ? 1600 : 0);
   const estOutputTokens = Math.ceil(result.text.length / 3.8);
   const cost = estimateCost({

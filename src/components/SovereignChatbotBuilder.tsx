@@ -107,6 +107,8 @@ Tôi là AI Mẹ chỉ huy tối cao. Hãy ra lệnh cho tôi:
   }, [messages, isBuilding]);
 
   // Handle Save Code in Editor
+  const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
+
   const handleSaveEditorContent = async () => {
     if (!currentEditingFile) return;
     const updated: VirtualFile = {
@@ -119,7 +121,8 @@ Tôi là AI Mẹ chỉ huy tối cao. Hãy ra lệnh cho tôi:
     setCurrentEditingFile(updated);
     onRefreshVFS?.();
     refreshPreviewFromVFS(updated.folder);
-    alert(`✓ Đã lưu thành công file ${updated.path} vào IndexedDB!`);
+    setSaveSuccessMsg(`Đã lưu thành công file ${updated.path}!`);
+    setTimeout(() => setSaveSuccessMsg(null), 3000);
   };
 
   // Main Builder Execution Flow
@@ -176,88 +179,88 @@ Tôi là AI Mẹ chỉ huy tối cao. Hãy ra lệnh cho tôi:
     let generatedCss = '';
     let generatedJs = '';
 
-    if (appSlug === 'maytinh') {
-      generatedHtml = `<!DOCTYPE html>
-<html lang="vi">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${appTitle}</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="style.css">
-</head>
-<body class="bg-slate-950 text-white flex items-center justify-center min-h-screen p-4 font-mono">
-  <div class="w-full max-w-sm bg-slate-900 border-2 border-cyan-400 rounded-3xl p-6 shadow-[0_0_35px_rgba(6,182,212,0.4)]">
-    <div class="text-right mb-4">
-      <div class="text-xs text-cyan-400 font-bold tracking-widest uppercase">QUANTUM CORE CALC</div>
-      <input type="text" id="display" readonly value="0" class="w-full bg-black/80 text-amber-400 font-mono text-3xl font-black text-right p-3 rounded-xl border border-cyan-500/40 mt-1 outline-hidden shadow-inner">
-    </div>
-    <div class="grid grid-cols-4 gap-2.5">
-      <button onclick="clearDisplay()" class="col-span-2 p-3 bg-red-600/30 hover:bg-red-600 text-red-300 hover:text-white rounded-xl font-bold transition">CLEAR</button>
-      <button onclick="deleteLast()" class="p-3 bg-slate-800 hover:bg-slate-700 text-cyan-300 rounded-xl font-bold transition">DEL</button>
-      <button onclick="appendOp('/')" class="p-3 bg-amber-500 hover:bg-amber-400 text-black rounded-xl font-bold transition">÷</button>
-      <button onclick="appendNum('7')" class="p-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold transition">7</button>
-      <button onclick="appendNum('8')" class="p-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold transition">8</button>
-      <button onclick="appendNum('9')" class="p-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold transition">9</button>
-      <button onclick="appendOp('*')" class="p-3 bg-amber-500 hover:bg-amber-400 text-black rounded-xl font-bold transition">×</button>
-      <button onclick="appendNum('4')" class="p-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold transition">4</button>
-      <button onclick="appendNum('5')" class="p-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold transition">5</button>
-      <button onclick="appendNum('6')" class="p-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold transition">6</button>
-      <button onclick="appendOp('-')" class="p-3 bg-amber-500 hover:bg-amber-400 text-black rounded-xl font-bold transition">-</button>
-      <button onclick="appendNum('1')" class="p-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold transition">1</button>
-      <button onclick="appendNum('2')" class="p-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold transition">2</button>
-      <button onclick="appendNum('3')" class="p-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold transition">3</button>
-      <button onclick="appendOp('+')" class="p-3 bg-amber-500 hover:bg-amber-400 text-black rounded-xl font-bold transition">+</button>
-      <button onclick="appendNum('0')" class="col-span-2 p-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold transition">0</button>
-      <button onclick="appendNum('.')" class="p-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-bold transition">.</button>
-      <button onclick="calculate()" class="p-3 bg-cyan-400 hover:bg-cyan-300 text-black rounded-xl font-black transition">=</button>
-    </div>
-  </div>
-  <script src="script.js"></script>
-</body>
-</html>`;
-      generatedCss = `/* Calculator Styles */
-body { background: radial-gradient(circle at center, #0f172a, #020617); }
-button { cursor: pointer; user-select: none; }
-button:active { transform: scale(0.95); }`;
-      generatedJs = `let currentInput = "0";
+    // Gọi Gemini API thật để sinh trọn vẹn HTML/CSS/JS theo đúng ý tưởng người dùng
+    try {
+      const codeGenPrompt = `Bạn là Senior Full-Stack Developer & UI Architect. Người dùng muốn tạo ứng dụng web: "${userText}".
+Hãy viết trọn bộ mã nguồn hoàn chỉnh gồm 3 file độc lập:
+1. index.html: Có cấu trúc đầy đủ, nhúng Tailwind CSS CDN (<script src="https://cdn.tailwindcss.com"></script>), thiết kế hiện đại Cyberpunk/Dark UI, bố cục trực quan, nút bấm và form đầy đủ.
+2. style.css: Các hiệu ứng chuyển màu, neon glow, tùy biến scrollbar.
+3. script.js: Toàn bộ code JavaScript tương tác thật (xử lý sự kiện, state, tính toán, DOM). Tuyệt đối không để code giả hay ghi chú TODO.
 
-function updateDisplay() {
-  document.getElementById('display').value = currentInput;
-}
-
-function appendNum(n) {
-  if (currentInput === "0" && n !== ".") currentInput = n;
-  else currentInput += n;
-  updateDisplay();
-}
-
-function appendOp(op) {
-  currentInput += " " + op + " ";
-  updateDisplay();
-}
-
-function clearDisplay() {
-  currentInput = "0";
-  updateDisplay();
-}
-
-function deleteLast() {
-  currentInput = currentInput.slice(0, -1);
-  if (currentInput === "") currentInput = "0";
-  updateDisplay();
-}
-
-function calculate() {
-  try {
-    currentInput = String(eval(currentInput));
-  } catch(e) {
-    currentInput = "ERR";
-  }
-  updateDisplay();
+Hãy trả về duy nhất một chuỗi JSON hợp lệ theo định dạng:
+{
+  "title": "Tên ứng dụng",
+  "html": "<!DOCTYPE html>...",
+  "css": "...",
+  "js": "..."
 }`;
-    } else {
-      // Default: Bán hàng hoặc App Doanh Nghiệp nâng cao
+
+      const res = await fetch('/api/gemini/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: codeGenPrompt,
+          model: 'gemini-4-argon',
+          responseMimeType: 'application/json',
+          systemInstruction: 'Bạn là chuyên gia lập trình web xuất sắc, luôn trả về JSON hợp lệ với code hoàn chỉnh chạy được ngay.',
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        const rawJson = data?.text || '';
+        let parsed: any = null;
+        try {
+          parsed = JSON.parse(rawJson);
+        } catch {
+          const match = rawJson.match(/\{[\s\S]*\}/);
+          if (match) parsed = JSON.parse(match[0]);
+        }
+
+        if (parsed?.html && parsed.html.length > 50) {
+          generatedHtml = parsed.html;
+          generatedCss = parsed.css || '/* Sovereign Styles */\nbody { background-color: #030712; color: #f8fafc; }';
+          generatedJs = parsed.js || '// Sovereign Interactive Logic';
+          if (parsed.title) appTitle = parsed.title;
+        }
+      }
+    } catch (err) {
+      console.warn('Real AI generation error, using fallback template:', err);
+    }
+
+    if (!generatedHtml) {
+      try {
+        const retryRes = await fetch('/api/gemini/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            prompt: `Tạo ứng dụng web hoàn chỉnh cho "${appTitle}". Yêu cầu trả về JSON thuần:
+{
+  "title": "${appTitle}",
+  "html": "<!DOCTYPE html>...",
+  "css": "...",
+  "js": "..."
+}
+Code HTML phải dùng Tailwind CSS qua CDN, giao diện Cyberpunk Dark hiện đại, tương tác DOM mượt mà, không dùng window.alert().`,
+            model: 'gemini-2.5-flash',
+          }),
+        });
+        if (retryRes.ok) {
+          const rData = await retryRes.json();
+          const match = (rData?.text || '').match(/\{[\s\S]*\}/);
+          if (match) {
+            const parsed = JSON.parse(match[0]);
+            generatedHtml = parsed.html || '';
+            generatedCss = parsed.css || '';
+            generatedJs = parsed.js || '';
+          }
+        }
+      } catch (e) {
+        console.warn('Fallback generation error:', e);
+      }
+    }
+
+    if (!generatedHtml) {
       generatedHtml = `<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -267,68 +270,21 @@ function calculate() {
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="style.css">
 </head>
-<body class="bg-slate-950 text-white min-h-screen font-sans p-6">
-  <div class="max-w-5xl mx-auto space-y-6">
-    <header class="flex items-center justify-between border-b border-amber-400/30 pb-4">
-      <div class="flex items-center space-x-3">
-        <div class="w-10 h-10 rounded-2xl bg-amber-400 text-black flex items-center justify-center font-black text-xl shadow-[0_0_20px_#f59e0b]">⚡</div>
-        <div>
-          <h1 class="text-2xl font-black text-amber-400 font-mono tracking-wider">${appTitle}</h1>
-          <p class="text-xs text-cyan-300 font-mono">Tạo bởi Sovereign AI Commander • Live Preview</p>
-        </div>
-      </div>
-      <button onclick="openCart()" class="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-black text-xs transition shadow-[0_0_15px_rgba(245,158,11,0.5)]">
-        🛒 GIỎ HÀNG (<span id="cart-count">0</span>)
-      </button>
-    </header>
-
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-      <div class="bg-slate-900/90 border border-amber-400/40 rounded-2xl p-4 flex flex-col justify-between hover:scale-[1.02] transition shadow-[0_0_20px_rgba(245,158,11,0.2)]">
-        <img src="https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=500" class="rounded-xl h-44 object-cover mb-3">
-        <h3 class="font-black text-white text-base">Aureon Cyber Sneaker 8K</h3>
-        <p class="text-xs text-slate-400 my-1">Đế nano lượng tử siêu đàn hồi viền RGB.</p>
-        <div class="flex items-center justify-between mt-4 pt-3 border-t border-white/10">
-          <span class="text-xl font-black text-amber-400">$199.00</span>
-          <button onclick="addToCart('Aureon Sneaker 8K', 199)" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black text-xs font-black transition">MUA NGAY</button>
-        </div>
-      </div>
-
-      <div class="bg-slate-900/90 border border-cyan-400/40 rounded-2xl p-4 flex flex-col justify-between hover:scale-[1.02] transition shadow-[0_0_20px_rgba(6,182,212,0.2)]">
-        <img src="https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=500" class="rounded-xl h-44 object-cover mb-3">
-        <h3 class="font-black text-white text-base">Quantum ANC Pro Headset</h3>
-        <p class="text-xs text-slate-400 my-1">Chống ồn thời gian thực 99.8% lossless.</p>
-        <div class="flex items-center justify-between mt-4 pt-3 border-t border-white/10">
-          <span class="text-xl font-black text-cyan-400">$299.00</span>
-          <button onclick="addToCart('Quantum ANC Pro', 299)" class="px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-black text-xs font-black transition">MUA NGAY</button>
-        </div>
-      </div>
-
-      <div class="bg-slate-900/90 border border-purple-400/40 rounded-2xl p-4 flex flex-col justify-between hover:scale-[1.02] transition shadow-[0_0_20px_rgba(168,85,247,0.2)]">
-        <img src="https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=500" class="rounded-xl h-44 object-cover mb-3">
-        <h3 class="font-black text-white text-base">Titanium Sovereign Chrono</h3>
-        <p class="text-xs text-slate-400 my-1">Đồng hồ vệ tinh lượng tử mạ vàng.</p>
-        <div class="flex items-center justify-between mt-4 pt-3 border-t border-white/10">
-          <span class="text-xl font-black text-purple-400">$349.00</span>
-          <button onclick="addToCart('Titanium Chrono', 349)" class="px-4 py-2 rounded-xl bg-purple-400 hover:bg-purple-300 text-black text-xs font-black transition">MUA NGAY</button>
-        </div>
-      </div>
-    </div>
+<body class="bg-slate-950 text-white min-h-screen p-6 font-sans flex items-center justify-center">
+  <div class="max-w-md w-full bg-slate-900 border border-cyan-500/40 rounded-2xl p-6 shadow-2xl text-center space-y-4">
+    <div class="w-12 h-12 rounded-xl bg-cyan-500/20 text-cyan-400 mx-auto flex items-center justify-center text-xl font-bold">⚡</div>
+    <h1 class="text-xl font-bold text-cyan-300">${appTitle}</h1>
+    <p class="text-xs text-slate-400">Ứng dụng đã được khởi tạo bởi Sovereign AI Engine. Bạn có thể mở Code Editor để chỉnh sửa và chạy thử trực tiếp.</p>
+    <div id="output-box" class="p-3 bg-black/50 border border-white/10 rounded-xl text-xs font-mono text-cyan-400 text-left">Trạng thái: Hoạt động</div>
+    <button onclick="handleAction()" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-black font-bold text-xs transition shadow-lg">Kích Hoạt</button>
   </div>
   <script src="script.js"></script>
 </body>
 </html>`;
-      generatedCss = `/* Custom Store CSS */
-body { background-color: #030712; color: #f8fafc; }`;
-      generatedJs = `let cart = [];
-function addToCart(name, price) {
-  cart.push({ name, price });
-  document.getElementById('cart-count').innerText = cart.length;
-  alert('✓ Đã thêm "' + name + '" vào giỏ hàng!');
-}
-function openCart() {
-  if (cart.length === 0) { alert('Giỏ hàng trống!'); return; }
-  const sum = cart.reduce((a, b) => a + b.price, 0);
-  alert('GIỎ HÀNG CỦA BẠN (' + cart.length + ' món):\\n' + cart.map(i => '- ' + i.name + ' ($' + i.price + ')').join('\\n') + '\\n\\nTổng thanh toán: $' + sum);
+      generatedCss = `body { background-color: #030712; color: #f8fafc; }`;
+      generatedJs = `function handleAction() {
+  const box = document.getElementById('output-box');
+  if (box) box.innerText = '✓ Đã kích hoạt tác vụ thành công lúc ' + new Date().toLocaleTimeString();
 }`;
     }
 

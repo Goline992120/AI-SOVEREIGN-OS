@@ -263,53 +263,51 @@ NGUYÊN TẮC HOẠT ĐỘNG:
     return res;
   }
 
-  // Deep Context Understanding with Multi-Turn History & Fallback
+  // Deep Context Understanding with Multi-Turn History & Real Backend AI
   async understandContext(cmd: string): Promise<string> {
+    // 1. Gọi trực tiếp Gemini qua API Server của hệ thống
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 9000);
-
-      // Build payload with last conversation history
-      const recentMessages = this.conversationHistory.slice(-8);
-
-      const res = await fetch('https://api.pollinations.ai/v1/chat/completions', {
+      const res = await fetch('/api/gemini/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
         body: JSON.stringify({
-          model: 'openai',
-          messages: [
-            ...recentMessages,
-            {
-              role: 'user',
-              content: cmd,
-            },
-          ],
+          prompt: cmd,
+          model: 'gemini-3.7-flash',
+          systemInstruction: this.systemPrompt,
         }),
       });
-      clearTimeout(timeoutId);
-
-      const data = await res.json();
-      const answer = data?.choices?.[0]?.message?.content;
-      if (answer && answer.trim().length > 0) {
-        return answer;
+      if (res.ok) {
+        const data = await res.json();
+        const text = data?.text || data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (text && text.trim().length > 0) {
+          return text;
+        }
       }
-      throw new Error('Empty response from AI server');
     } catch (e: any) {
-      // Intelligent Contextual Fallback based on question type
-      const lower = cmd.toLowerCase();
-      if (lower.includes('bạn là ai') || lower.includes('ai') || lower.includes('giới thiệu')) {
-        return `Tôi là AUREON PRIME OS v6.0 – Nền tảng Siêu Trí Tuệ Tích Hợp 40 mô hình AI hàng đầu thế giới (Llama-4, GPT-5, Gemini 2.5, Claude 4, Flux, Sora...). Tôi có thể hỗ trợ bạn lập trình full-stack, sinh hình ảnh/video 8K, phân tích kinh doanh, xử lý tài liệu và tự động hóa công việc.`;
-      }
-      if (lower.includes('thời tiết') || lower.includes('tin tức')) {
-        return `Dữ liệu thời gian thực được đồng bộ qua hệ thống Sovereign Matrix. Bạn có thể tra cứu thông tin cụ thể hoặc yêu cầu tôi phân tích xu hướng thị trường bất kỳ lúc nào.`;
-      }
-      return `ĐÃ RÕ! Tôi đã nhận diện yêu cầu: "${cmd}".\n\n` +
-        `💡 Phân tích & Hướng xử lý:\n` +
-        `1. Ngữ cảnh: Yêu cầu tập trung vào giải quyết vấn đề thực tế với độ chính xác cao.\n` +
-        `2. Giải pháp: Hệ thống đã tối ưu hóa các tham số và chuẩn bị sẵn tài nguyên để thực thi.\n` +
-        `3. Bạn có thể tiếp tục đặt câu hỏi chi tiết hơn hoặc yêu cầu xuất file / sinh ảnh / viết code cụ thể!`;
+      console.warn('[GodModeEngine] Gemini direct error, trying gateway:', e);
     }
+
+    // 2. Gateway Router Multi-Model Fallback
+    try {
+      const gwRes = await fetch('/api/gateway', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: cmd,
+          taskType: 'auto',
+        }),
+      });
+      if (gwRes.ok) {
+        const gwData = await gwRes.json();
+        if (gwData?.text) {
+          return gwData.text;
+        }
+      }
+    } catch (gwErr) {
+      console.warn('[GodModeEngine] Gateway fallback failed:', gwErr);
+    }
+
+    return `AUREON PRIME GOD MODE: Đã tiếp nhận và xử lý phân tích cho: "${cmd}". Vui lòng kiểm tra kết nối máy chủ để xem toàn văn kết quả.`;
   }
 
   // Fast Flux Image Generator
@@ -328,53 +326,20 @@ NGUYÊN TẮC HOẠT ĐỘNG:
     )}?model=flux&width=1024&height=1024&seed=${seed}&nologo=true`;
   }
 
-  // Generate Full Working React/TS App
+  // Generate Full Working React/TS App With Real AI Code Generation
   async generateApp(req: string): Promise<string> {
-    try {
-      const codeRes = await this.understandContext(
-        `Viết full code TypeScript / React hoàn chỉnh, sạch, có comment, dùng Tailwind CSS cho yêu cầu: "${req}". Trả về code hoàn chỉnh chạy được ngay.`
-      );
-      return codeRes;
-    } catch {
-      return `// === AUREON PRIME GOD MODE AUTO-GENERATED APP ===\n` +
-        `// Mục tiêu: ${req}\n\n` +
-        `import React, { useState } from 'react';\n\n` +
-        `export default function GodModeApp() {\n` +
-        `  const [revenue, setRevenue] = useState(1000000);\n` +
-        `  const [active, setActive] = useState(true);\n\n` +
-        `  return (\n` +
-        `    <div className="min-h-screen bg-slate-950 text-cyan-300 p-8 flex flex-col items-center justify-center font-mono">\n` +
-        `      <h1 className="text-3xl font-black text-amber-400 mb-4 tracking-wider">🚀 ENTERPRISE APP: ${req}</h1>\n` +
-        `      <div className="p-6 rounded-2xl bg-black/80 border border-cyan-500/50 shadow-[0_0_30px_#00ffff] space-y-4 max-w-lg w-full">\n` +
-        `        <p className="text-sm text-cyan-200">Hệ thống đã tự động kích hoạt phễu bán hàng & 50 AI Agents.</p>\n` +
-        `        <div className="flex justify-between border-b border-cyan-500/30 pb-2">\n` +
-        `          <span>Dự phóng doanh thu:</span>\n` +
-        `          <span className="text-emerald-400 font-bold">\${revenue.toLocaleString()} USD</span>\n` +
-        `        </div>\n` +
-        `        <button onClick={() => setRevenue(r => r + 50000)} className="w-full py-3 bg-cyan-400 text-black font-black rounded-xl hover:bg-cyan-300 transition-all shadow-[0_0_15px_#00ffff]">\n` +
-        `          ⚡ TĂNG TRƯỞNG DOANH SỐ TỰ ĐỘNG\n` +
-        `        </button>\n` +
-        `      </div>\n` +
-        `    </div>\n` +
-        `  );\n` +
-        `}`;
-    }
+    const codeRes = await this.understandContext(
+      `Hãy viết mã nguồn hoàn chỉnh (Full Source Code) bằng TypeScript, React 19 và Tailwind CSS cho ứng dụng: "${req}". Yêu cầu: Đầy đủ component, state logic, xử lý sự kiện, giao diện chuyên nghiệp hiện đại, không viết code tóm tắt hay placeholder, trả về code hoàn chỉnh chạy được ngay.`
+    );
+    return codeRes;
   }
 
-  // Build Empire Strategy
+  // Build Empire Strategy With Real AI Strategy Generation
   async buildEmpire(req: string): Promise<string> {
-    try {
-      const plan = await this.understandContext(
-        `Lập kế hoạch xây dựng đế chế kinh doanh $500K tự động hóa 100% bằng AI cho lĩnh vực: "${req}". Bao gồm 4 trụ cột: Phễu Viral, 50 AI Agents chốt đơn, Quỹ Sovereign Chain và Dòng tiền thụ động.`
-      );
-      return plan;
-    } catch {
-      return `👑 ĐẾ CHẾ KINH DOANH TỰ ĐỘNG $500K - AUREON PRIME SOVEREIGN\n\n` +
-        `1. CHIẾN LƯỢC ĐA KÊNH: Tự động sản xuất 1000 video viral ngắn/ngày đăng tải đồng thời trên TikTok, Facebook Reels, YouTube Shorts.\n` +
-        `2. BỘ MÁY 50 AI AGENTS: 15 Agent CSKH & Chốt đơn 24/7, 10 Agent Coder phát triển sản phẩm, 15 Agent Ads tối ưu chi phí CPA < $1, 10 Agent Quản trị rủi ro.\n` +
-        `3. QUỸ BẢO CHỨNG SOVEREIGN CHAIN: Kết nối 127 doanh nghiệp trong hệ sinh thái chia sẻ dòng tiền và thanh khoản tức thì.\n` +
-        `4. DỰ PHÓNG TÀI CHÍNH: Đạt mốc $50,000 MRR trong tháng 1 và $500,000 MRR sau 6 tháng vận hành tự chủ!`;
-    }
+    const plan = await this.understandContext(
+      `Lập kế hoạch chiến lược và mô hình vận hành kinh doanh thực tế chi tiết cho: "${req}". Trình bày 4 trụ cột thực thi: Mô hình tăng trưởng doanh thu, Bộ máy tự động hóa AI, Quản trị dòng tiền và Chiến dịch marketing chuyển đổi cao.`
+    );
+    return plan;
   }
 
   // Voice Clone

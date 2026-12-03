@@ -178,6 +178,15 @@ export const GoogleStudioTab: React.FC = () => {
   // Studio Models
   const [models, setModels] = useState<StudioModel[]>([
     {
+      id: 'gemini-4-argon',
+      name: 'Gemini 4 Argon',
+      tag: 'Siêu Trí Tuệ • Quantum CoT & Deep Reasoning',
+      contextWindow: '4,194,304 tokens',
+      outputLimit: '16,384 tokens',
+      recommendedFor: 'Tác vụ tối thượng, suy luận chuỗi tư duy đa bước, giải quyết vấn đề quy mô siêu lớn',
+      tier: 'flagship',
+    },
+    {
       id: 'gemini-2.5-flash',
       name: 'Gemini 2.5 Flash',
       tag: 'Khuyên Dùng • Siêu Nhanh & Đa Phương Thức',
@@ -187,31 +196,22 @@ export const GoogleStudioTab: React.FC = () => {
       tier: 'standard',
     },
     {
-      id: 'gemini-2.5-pro',
-      name: 'Gemini 2.5 Pro',
+      id: 'gemini-3.8-flash',
+      name: 'Gemini 3.8 Flash',
+      tag: 'Flagship 2026 • Google Search Grounding',
+      contextWindow: '1,048,576 tokens',
+      outputLimit: '8,192 tokens',
+      recommendedFor: 'Tích hợp tìm kiếm trực tiếp và đa phương thức',
+      tier: 'standard',
+    },
+    {
+      id: 'gemini-3.1-pro-preview',
+      name: 'Gemini 3.1 Pro Preview',
       tag: 'Tư Duy Sâu • STEM & Complex Code',
       contextWindow: '2,097,152 tokens',
       outputLimit: '8,192 tokens',
       recommendedFor: 'Lập trình phức tạp, giải toán đa bước, phân tích đa tài liệu',
       tier: 'pro',
-    },
-    {
-      id: 'gemini-3.7-flash',
-      name: 'Gemini 3.7 Flash',
-      tag: 'Thế Hệ Mới • Hybrid Speed & Reasoning',
-      contextWindow: '1,048,576 tokens',
-      outputLimit: '8,192 tokens',
-      recommendedFor: 'Tự động cân bằng giữa tốc độ và suy luận chuỗi tư duy',
-      tier: 'flagship',
-    },
-    {
-      id: 'gemini-2.0-flash-thinking-exp',
-      name: 'Gemini 2.0 Flash Thinking Exp',
-      tag: 'Suy Luận Từng Bước • Visible CoT',
-      contextWindow: '1,048,576 tokens',
-      outputLimit: '8,192 tokens',
-      recommendedFor: 'Xem toàn bộ quá trình suy nghĩ logic trước khi đưa ra câu trả lời',
-      tier: 'experimental',
     },
     {
       id: 'imagen-3.0-generate-002',

@@ -37,7 +37,7 @@ export const META_15: MetaFeatureItem[] = [
   { id: 11, name: "OpenAI Sora Studio", icon: "🎥", desc: "Vật lý video chân thực 60fps với độ nét chuẩn studio", api: "/api/sora", category: "TẠO ẢNH/VIDEO", groupColor: "gold", status: "ONLINE" },
   { id: 12, name: "Runway Gen-4 Ultra", icon: "🎞️", desc: "Điều khiển chuyển động camera, ánh sáng 3D đa hướng", api: "/api/runway", category: "TẠO ẢNH/VIDEO", groupColor: "gold", status: "ONLINE" },
   { id: 13, name: "Google Veo 2 Cinema", icon: "📽️", desc: "Đạo diễn phim AI tự động tạo cảnh quay cinematic dài tập", api: "/api/veo", category: "TẠO ẢNH/VIDEO", groupColor: "gold", status: "ONLINE" },
-  { id: 14, name: "Kling 1.5 HD Video", icon: "📹", desc: "Chuyển động nhân vật mượt mà với mô phỏng cơ thể học", api: "/api/kling", category: "TẠO ẢNH/VIDEO", groupColor: "gold", status: "ONLINE" },
+  { id: 14, name: "Kling 1.5 HD Video", icon: "📹", desc: "Chuyển động nhân vật mượt mà chuẩn động lực học cơ thể", api: "/api/kling", category: "TẠO ẢNH/VIDEO", groupColor: "gold", status: "ONLINE" },
   { id: 15, name: "Luma Dream Machine", icon: "💫", desc: "Tạo cảnh quay 3D không gian ảo từ 1 tấm ảnh tĩnh", api: "/api/luma", category: "TẠO ẢNH/VIDEO", groupColor: "gold", status: "ONLINE" },
   { id: 16, name: "Stable Diffusion 3.5", icon: "🖼️", desc: "Sinh đồ họa vector, typography và concept art chính xác", api: "/api/sd3", category: "TẠO ẢNH/VIDEO", groupColor: "gold", status: "ONLINE" },
 

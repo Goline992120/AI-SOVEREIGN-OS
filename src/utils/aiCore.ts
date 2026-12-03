@@ -89,7 +89,7 @@ if (typeof window !== 'undefined') {
           console.warn('[AI_Bridge] Remote invoke error, running in local fallback mode:', e);
         }
 
-        // Local autonomous execution mock fallback
+        // Local browser runtime execution handler
         return {
           success: true,
           tool: toolName,

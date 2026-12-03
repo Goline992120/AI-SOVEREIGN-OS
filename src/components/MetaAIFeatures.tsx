@@ -99,8 +99,6 @@ export const MetaAIFeatures: React.FC = () => {
   const voiceRecRef = useRef<any>(null);
 
   // TAB 6: SETTINGS STATES
-  const [apiKeyInput, setApiKeyInput] = useState<string>('');
-  const [customEndpointInput, setCustomEndpointInput] = useState<string>('');
   const [systemPromptInput, setSystemPromptInput] = useState<string>(
     'Bạn là Meta AI (phiên bản Llama-4-Maverick kết hợp Sovereign OS). Hãy trả lời tiếng Việt chuẩn xác, thông minh, hỗ trợ lập trình, phân tích và hướng dẫn chi tiết.'
   );
@@ -114,8 +112,6 @@ export const MetaAIFeatures: React.FC = () => {
 
   // Initialize from service
   useEffect(() => {
-    setApiKeyInput(metaAIService.getApiKey());
-    setCustomEndpointInput(metaAIService.getCustomEndpoint());
     setSavedMemories(metaAIService.getAllMemories());
   }, []);
 
@@ -273,9 +269,7 @@ export const MetaAIFeatures: React.FC = () => {
 
   // --- TAB 6: SETTINGS HANDLERS ---
   const handleSaveSettings = () => {
-    metaAIService.setApiKey(apiKeyInput.trim());
-    metaAIService.setCustomEndpoint(customEndpointInput.trim());
-    setSaveSuccessMsg('Đã lưu cấu hình Llama API Key và Endpoint thành công!');
+    setSaveSuccessMsg('Đã cập nhật System Instruction thành công! API được xử lý tập trung trên máy chủ.');
     setTimeout(() => setSaveSuccessMsg(null), 3000);
   };
 
@@ -349,7 +343,7 @@ export const MetaAIFeatures: React.FC = () => {
               <div className="flex items-center space-x-1.5 justify-end sm:justify-start">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
                 <span className="text-xs font-bold text-white font-mono">
-                  {apiKeyInput ? 'Llama API: Custom Key' : 'Engine: Pollinations Free'}
+                  Engine: Server-Side AI
                 </span>
               </div>
               <p className="text-[11px] text-cyan-300/70">6/6 Phân Hệ Hoạt Động</p>
@@ -366,7 +360,7 @@ export const MetaAIFeatures: React.FC = () => {
           { id: 'file', label: '3. Phân Tích File', icon: FileText, badge: 'Vision/OCR' },
           { id: 'search', label: '4. Tìm Kiếm Web', icon: Search, badge: 'Grounding' },
           { id: 'voice', label: '5. Giọng Nói AI', icon: Mic, badge: 'Two-Way STT/TTS' },
-          { id: 'settings', label: '6. Cài Đặt & Bộ Nhớ', icon: Settings, badge: 'Llama Key' },
+          { id: 'settings', label: '6. Cài Đặt & Bộ Nhớ', icon: Settings, badge: 'Memory' },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -1014,7 +1008,7 @@ export const MetaAIFeatures: React.FC = () => {
           <div className="lg:col-span-7 bg-[#0e111a] border border-cyan-500/20 rounded-2xl p-6 space-y-5 shadow-xl">
             <h3 className="text-base font-bold text-white flex items-center space-x-2">
               <Key className="w-5 h-5 text-cyan-400" />
-              <span>Cấu Hình Llama API Key &amp; Endpoint</span>
+              <span>Cấu Hình System Instruction &amp; Máy Chủ</span>
             </h3>
 
             {saveSuccessMsg && (
@@ -1025,33 +1019,11 @@ export const MetaAIFeatures: React.FC = () => {
             )}
 
             <div className="space-y-4">
-              <div>
-                <label className="text-xs text-white/70 font-semibold block mb-1.5">
-                  Llama / Groq / OpenRouter API Key (Tùy chọn):
-                </label>
-                <input
-                  type="password"
-                  value={apiKeyInput}
-                  onChange={(e) => setApiKeyInput(e.target.value)}
-                  placeholder="gsk_... hoặc sk-or-... (để trống để dùng Pollinations miễn phí)"
-                  className="w-full bg-black/60 border border-white/15 focus:border-cyan-400 rounded-xl px-4 py-2.5 text-xs sm:text-sm text-white font-mono focus:outline-none"
-                />
-                <p className="text-[11px] text-white/40 mt-1">
-                  Khóa được lưu trực tiếp vào LocalStorage trình duyệt của bạn (key: `llama_key`).
+              <div className="p-4 rounded-xl bg-black/50 border border-emerald-500/30 text-xs text-slate-300 space-y-1">
+                <div className="font-bold text-emerald-400">● Kết Nối Máy Chủ Đang Hoạt Động</div>
+                <p className="text-white/60">
+                  Mọi yêu cầu hội thoại và phân tích được thực thi trên máy chủ bằng biến môi trường trong <strong>Settings &gt; Secrets</strong>.
                 </p>
-              </div>
-
-              <div>
-                <label className="text-xs text-white/70 font-semibold block mb-1.5">
-                  Custom Chat Completions Endpoint URL (Tùy chọn):
-                </label>
-                <input
-                  type="text"
-                  value={customEndpointInput}
-                  onChange={(e) => setCustomEndpointInput(e.target.value)}
-                  placeholder="https://api.groq.com/openai/v1/chat/completions"
-                  className="w-full bg-black/60 border border-white/15 focus:border-cyan-400 rounded-xl px-4 py-2.5 text-xs sm:text-sm text-white font-mono focus:outline-none"
-                />
               </div>
 
               <div>
@@ -1059,7 +1031,7 @@ export const MetaAIFeatures: React.FC = () => {
                   System Instruction Prompt:
                 </label>
                 <textarea
-                  rows={3}
+                  rows={4}
                   value={systemPromptInput}
                   onChange={(e) => setSystemPromptInput(e.target.value)}
                   className="w-full bg-black/60 border border-white/15 focus:border-cyan-400 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none"

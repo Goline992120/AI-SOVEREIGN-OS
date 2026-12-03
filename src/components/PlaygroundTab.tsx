@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { PlaygroundConfig, GenerationResult } from '../types';
 import { GEMINI_MODELS } from '../data/constants';
-import { Play, Sparkles, Image as ImageIcon, Sliders, Layers, Clock, Zap, FileJson, Download, FolderArchive, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Play, Sparkles, Image as ImageIcon, Sliders, Layers, Clock, Zap, FileJson, Download, FolderArchive, AlertTriangle, RefreshCw, Globe, ExternalLink } from 'lucide-react';
 import { downloadPlaygroundZip } from '../utils/exportZip';
 
 interface PlaygroundTabProps {
@@ -21,7 +21,6 @@ export const PlaygroundTab: React.FC<PlaygroundTabProps> = ({ config, setConfig 
       await downloadPlaygroundZip(config);
     } catch (err) {
       console.error('Error exporting ZIP project:', err);
-      alert('Không thể tạo file ZIP. Vui lòng thử lại!');
     } finally {
       setIsExporting(false);
     }
@@ -29,9 +28,33 @@ export const PlaygroundTab: React.FC<PlaygroundTabProps> = ({ config, setConfig 
 
   const PRESET_PROMPTS = [
     {
-      label: '⚡ Gemini 3.7 Flash Siêu Tốc',
+      label: '⚛️ Gemini 4 Argon Lập Luận Đa Bước',
       task: 'text' as const,
-      model: 'gemini-3.7-flash',
+      model: 'gemini-4-argon',
+      prompt: 'Phân tích đa chiều về kiến trúc Chatbot Siêu Trí Tuệ với bộ nhớ ngữ cảnh vô hạn và cơ chế tự phục hồi lỗi. Đưa ra sơ đồ và ví dụ mã nguồn TypeScript hoàn chỉnh.',
+      systemInstruction: 'Bạn là Gemini 4 Argon - Trí tuệ chỉ huy tối cao với năng lực suy luận lượng tử đa bước chuyên sâu và chính xác tuyệt đối.',
+      temperature: 0.2,
+      topP: 0.95,
+      responseMimeType: 'text/plain' as const,
+      thinkingBudget: 8192,
+      useGoogleSearch: true,
+    },
+    {
+      label: '🌐 Google Search Grounding Trực Tiếp',
+      task: 'text' as const,
+      model: 'gemini-3.8-flash',
+      prompt: 'Tổng hợp các đột phá AI và mô hình ngôn ngữ mới nhất năm 2026 kèm các trích dẫn nguồn cụ thể.',
+      systemInstruction: 'Bạn là chuyên gia phân tích công nghệ với dữ liệu thời gian thực từ Google Search.',
+      temperature: 0.3,
+      topP: 0.95,
+      responseMimeType: 'text/plain' as const,
+      thinkingBudget: 0,
+      useGoogleSearch: true,
+    },
+    {
+      label: '⚡ Gemini 3.8 Flash Siêu Tốc',
+      task: 'text' as const,
+      model: 'gemini-3.8-flash',
       prompt: 'Giải thích máy tính lượng tử cho học sinh trung học trong 3 đoạn văn ngắn gọn, kèm các ý chính.',
       systemInstruction: 'Bạn là nhà truyền thông khoa học truyền cảm hứng. Giải thích trực quan, dễ hiểu.',
       temperature: 0.7,
@@ -167,6 +190,7 @@ export const PlaygroundTab: React.FC<PlaygroundTabProps> = ({ config, setConfig 
             responseMimeType: config.responseMimeType,
             thinkingLevel: config.thinkingLevel,
             thinkingBudget: config.thinkingBudget,
+            useGoogleSearch: config.useGoogleSearch,
           }),
         });
         const data = await res.json();
@@ -183,6 +207,7 @@ export const PlaygroundTab: React.FC<PlaygroundTabProps> = ({ config, setConfig 
           loading: false,
           isSelfHealed: data.isSelfHealed,
           modelUsed: data.modelUsed,
+          groundingMetadata: data.groundingMetadata,
         });
       }
     } catch (err: any) {

@@ -3,10 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>SOVEREIGN OS ULTIMATE v10.0 - Quantum HUD & Omni AI</title>
-    <meta name="description" content="Sovereign OS Ultimate v10.0 - Quantum Cyberpunk HUD 60FPS, UI to Code Vision Factory & 5-Agent Workforce Pipeline" />
-    <meta property="og:title" content="SOVEREIGN OS ULTIMATE v10.0 - Quantum HUD & Omni AI" />
-    <meta property="og:description" content="Sovereign OS Ultimate v10.0 - Quantum Cyberpunk HUD 60FPS, UI to Code Vision Factory & 5-Agent Workforce Pipeline" />
+    <title>SOVEREIGN CODE - Sovereign OS &amp; AI Studio</title>
+    <meta name="description" content="Sovereign OS &amp; Studio Lập Trình Siêu Trí Tuệ AI, Tích Hợp Gemini 4 Argon Quantum Frontier, Google AI Studio Workspace Chuẩn v2.17, Chat Đa Thư Mục Toàn Năng, Runway Gen-3 AI Video Director Agent, Tự Động Tạo Chatbot &amp; Tác Nhân AI Đa Nền Tảng với Hermes Sovereign Core." />
+    <link rel="canonical" href="https://sovereig.ai.studio/" />
+    <meta property="og:title" content="SOVEREIGN CODE - Sovereign OS &amp; AI Studio" />
+    <meta property="og:description" content="Sovereign OS &amp; Studio Lập Trình Siêu Trí Tuệ AI, Tích Hợp Gemini 4 Argon Quantum Frontier, Google AI Studio Workspace Chuẩn v2.17, Chat Đa Thư Mục Toàn Năng, Runway Gen-3 AI Video Director Agent, Tự Động Tạo Chatbot &amp; Tác Nhân AI Đa Nền Tảng với Hermes Sovereign Core." />
+    <meta property="og:url" content="https://sovereig.ai.studio/" />
     
     <!-- iOS / iPhone Web App Settings -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -21,70 +23,6 @@
   </head>
   <body class="bg-[#0a0a0a] text-stone-100 antialiased selection:bg-cyan-500 selection:text-black">
     <div id="root"></div>
-
-    <!-- Trình quản lý Key tự động & Tự động xoay vòng Key khi gặp lỗi 429/403 -->
-    <script>
-      // Danh sách các Key miễn phí của bạn (Thay thế bằng các key bạn có)
-      const FREE_KEYS = [
-        "AIzaSyA1...",
-        "AIzaSyB2...",
-        "AIzaSyC3...",
-        "AIzaSyD4..."
-      ];
-
-      window.AI_KEY_MANAGER = {
-        currentIndex: 0,
-        getNextKey() {
-          if (!FREE_KEYS || FREE_KEYS.length === 0) return "";
-          this.currentIndex = (this.currentIndex + 1) % FREE_KEYS.length;
-          console.warn("Đã xoay vòng sang Key AI mới:", this.currentIndex);
-          return FREE_KEYS[this.currentIndex];
-        },
-        getCurrentKey() {
-          if (!FREE_KEYS || FREE_KEYS.length === 0) return "";
-          return FREE_KEYS[this.currentIndex];
-        },
-        addKey(newKey) {
-          if (newKey && !FREE_KEYS.includes(newKey)) {
-            FREE_KEYS.push(newKey);
-            console.log("Đã thêm Key mới vào hệ thống:", newKey.slice(0, 6) + "...");
-          }
-        }
-      };
-
-      // Ghi đè phương thức fetch toàn cục để tự động sửa lỗi và thay Key
-      const originalFetch = window.fetch;
-      window.fetch = async (...args) => {
-        let url = args[0];
-        
-        // Nếu là yêu cầu gửi đến Google Gemini
-        if (typeof url === 'string' && url.includes('googleapis.com/v1')) {
-          // Thay Key hiện tại vào URL hoặc Header
-          const currentKey = window.AI_KEY_MANAGER.getCurrentKey();
-          if (currentKey && !currentKey.includes('...')) {
-            url = url.replace(/key=[^&]*/, `key=${currentKey}`);
-            args[0] = url;
-          }
-        }
-
-        let response = await originalFetch(...args);
-
-        // Nếu Key bị hết hạn mức (Lỗi 429 hoặc 403)
-        if (response.status === 429 || response.status === 403) {
-          console.error("Key hiện tại đã hết hạn mức. Đang tự động đổi Key...");
-          const nextKey = window.AI_KEY_MANAGER.getNextKey();
-          
-          if (typeof url === 'string' && url.includes('googleapis.com/v1') && nextKey && !nextKey.includes('...')) {
-            // Thử lại yêu cầu với Key mới
-            let newUrl = args[0].replace(/key=[^&]*/, `key=${nextKey}`);
-            args[0] = newUrl;
-            return originalFetch(...args);
-          }
-        }
-
-        return response;
-      };
-    </script>
 
     <!-- AI Orchestrator & Execution Bridge (Tool Calling & Factory) -->
     <script type="module">

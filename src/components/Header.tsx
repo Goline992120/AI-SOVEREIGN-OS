@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { TabType } from '../types';
 import { 
   Terminal, 
@@ -21,7 +21,13 @@ import {
   Clapperboard,
   Crown,
   Mic,
-  Activity
+  Activity,
+  Globe,
+  Copy,
+  Check,
+  ExternalLink,
+  Command,
+  Search
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -30,6 +36,7 @@ interface HeaderProps {
   apiStatus?: { ok: boolean; checking: boolean; hasKey: boolean };
   onRefreshHealth?: () => void;
   onOpenVerticalMenu: () => void;
+  onOpenCommandPalette?: () => void;
   isSidebarOpen?: boolean;
   onToggleSidebar?: () => void;
 }
@@ -40,9 +47,20 @@ export const Header: React.FC<HeaderProps> = ({
   apiStatus = { ok: false, checking: false, hasKey: false },
   onRefreshHealth,
   onOpenVerticalMenu,
+  onOpenCommandPalette,
   isSidebarOpen,
   onToggleSidebar,
 }) => {
+  const [copiedDomain, setCopiedDomain] = useState(false);
+
+  const handleCopyDomain = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    navigator.clipboard.writeText('https://sovereig.ai.studio/');
+    setCopiedDomain(true);
+    setTimeout(() => setCopiedDomain(false), 2500);
+  };
+
   return (
     <header className="border-b border-white/5 bg-[#0f0f0f]/95 backdrop-blur-md sticky top-0 z-40 pt-[env(safe-area-inset-top,0px)] transition-all">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
@@ -58,8 +76,21 @@ export const Header: React.FC<HeaderProps> = ({
               title="Mở Toàn Bộ Danh Mục Tính Năng (Dạng Danh Sách & Tìm Kiếm)"
             >
               <LayoutGrid className="w-4 h-4 text-cyan-400" />
-              <span className="hidden sm:inline">Menu Tính Năng</span>
+              <span className="hidden sm:inline">Menu</span>
               <span className="sm:hidden font-mono">Menu</span>
+            </button>
+
+            {/* GLOBAL COMMAND PALETTE (CMD+K) BUTTON */}
+            <button
+              onClick={onOpenCommandPalette}
+              className="flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/25 border border-cyan-500/40 hover:border-cyan-300 text-cyan-300 text-xs font-bold transition-all shadow-[0_0_15px_rgba(6,182,212,0.2)] cursor-pointer hover:scale-105 active:scale-95 group"
+              title="Mở Bảng Lệnh Toàn Cầu (Nhấn Cmd+K hoặc Ctrl+K)"
+            >
+              <Command className="w-3.5 h-3.5 text-cyan-400 group-hover:rotate-12 transition-transform" />
+              <span className="hidden md:inline font-mono">Lệnh</span>
+              <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-black/60 border border-cyan-400/50 rounded text-cyan-200 shadow-[0_0_6px_rgba(6,182,212,0.3)]">
+                ⌘K
+              </kbd>
             </button>
 
             <img
@@ -88,12 +119,42 @@ export const Header: React.FC<HeaderProps> = ({
                   HUD v3.1.2
                 </span>
 
-                <span className="text-[10px] px-2 py-0.5 rounded-md bg-yellow-400/20 text-yellow-300 font-mono border border-yellow-400/80 font-black shadow-[0_0_12px_rgba(250,204,21,0.5)]">
-                  TIER $500K
+                {/* OFFICIAL DOMAIN BADGE */}
+                <div className="flex items-center space-x-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/70 shadow-[0_0_12px_rgba(16,185,129,0.35)] group">
+                  <span className="relative flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400"></span>
+                  </span>
+                  <a
+                    href="https://sovereig.ai.studio/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[10px] text-emerald-300 font-mono font-bold hover:text-white transition-colors flex items-center space-x-0.5"
+                    title="Mở tên miền chính thức: https://sovereig.ai.studio/"
+                  >
+                    <span>sovereig.ai.studio</span>
+                    <ExternalLink className="w-2.5 h-2.5 opacity-70 group-hover:opacity-100" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={handleCopyDomain}
+                    className="ml-0.5 text-emerald-400/80 hover:text-white p-0.5 rounded cursor-pointer transition-colors"
+                    title="Sao chép tên miền chính thức"
+                  >
+                    {copiedDomain ? (
+                      <Check className="w-2.5 h-2.5 text-emerald-300" />
+                    ) : (
+                      <Copy className="w-2.5 h-2.5" />
+                    )}
+                  </button>
+                </div>
+
+                <span className="text-[10px] px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 font-mono border border-amber-400/80 font-black shadow-[0_0_12px_rgba(245,158,11,0.5)] hidden sm:inline-block animate-pulse">
+                  ⚛️ 4 ARGON
                 </span>
 
-                <span className="text-[10px] px-2 py-0.5 rounded-md bg-purple-500/20 text-purple-300 font-mono border border-purple-400/60 hidden sm:inline-block font-bold">
-                  40 NĂNG LỰC
+                <span className="text-[10px] px-2 py-0.5 rounded-md bg-yellow-400/20 text-yellow-300 font-mono border border-yellow-400/80 font-black shadow-[0_0_12px_rgba(250,204,21,0.5)] hidden md:inline-block">
+                  TIER $500K
                 </span>
               </div>
               <p className="text-[10px] text-white/60 font-mono hidden lg:block">

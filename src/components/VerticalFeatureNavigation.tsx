@@ -156,7 +156,7 @@ export const ALL_FEATURES: FeatureItem[] = [
     icon: ShieldCheck,
     iconColor: 'text-emerald-400',
     description: 'Xuất ứng dụng trọn gói có hình ảnh logo, hỗ trợ iOS PWA, Android, Windows .exe Desktop (Electron), macOS, Linux & Docker.',
-    highlight: 'Tải trọn gói ZIP 1 chạm & Mô phỏng thiết bị',
+    highlight: 'Tải trọn gói ZIP 1 chạm & Xem trước đa thiết bị',
     isNew: true,
   },
   {

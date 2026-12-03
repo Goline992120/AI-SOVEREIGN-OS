@@ -25,11 +25,13 @@ import { GoogleStudioTab } from './components/GoogleStudioTab';
 import { IphoneAssistantWidget } from './components/IphoneAssistantWidget';
 import { VerticalFeatureNavigation } from './components/VerticalFeatureNavigation';
 import { AiGatewayStudio } from './components/AiGatewayStudio';
+import { CommandPalette } from './components/CommandPalette';
 import { LayoutGrid, Flame } from 'lucide-react';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabType>('hud_dashboard');
   const [isVerticalNavOpen, setIsVerticalNavOpen] = useState<boolean>(false);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
   const [apiStatus, setApiStatus] = useState({ ok: false, checking: true, hasKey: false });
 
   const [playgroundConfig, setPlaygroundConfig] = useState<PlaygroundConfig>({
@@ -61,6 +63,19 @@ export default function App() {
     checkHealth();
   }, []);
 
+  // Global Keyboard Listener for Cmd+K / Ctrl+K
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsCommandPaletteOpen((prev) => !prev);
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, []);
+
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-[#e0e0e0] font-sans antialiased flex flex-col selection:bg-emerald-500/30 selection:text-emerald-300">
       {/* Top Bar Header */}
@@ -70,6 +85,17 @@ export default function App() {
         apiStatus={apiStatus}
         onRefreshHealth={checkHealth}
         onOpenVerticalMenu={() => setIsVerticalNavOpen(true)}
+        onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
+      />
+
+      {/* Global Command Palette (Cmd+K / Ctrl+K) */}
+      <CommandPalette
+        isOpen={isCommandPaletteOpen}
+        onClose={() => setIsCommandPaletteOpen(false)}
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        onRefreshHealth={checkHealth}
+        apiStatus={apiStatus}
       />
 
       {/* Vertical Feature Navigation Drawer (Optimized for Mobile & Desktop) */}

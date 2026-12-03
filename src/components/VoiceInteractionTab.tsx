@@ -65,11 +65,26 @@ export const VoiceInteractionTab: React.FC<VoiceInteractionTabProps> = ({ onNavi
   // Audio wave visualizer levels
   const [audioLevels, setAudioLevels] = useState<number[]>([20, 45, 75, 90, 60, 85, 40, 70, 95, 55, 30, 80]);
 
-  // Refs for Speech Recognition
+  // Gemini Live Server WebSocket Voice Mode
+  const [voiceMode, setVoiceMode] = useState<'command' | 'live'>('command');
+  const [liveStatus, setLiveStatus] = useState<'idle' | 'connecting' | 'connected' | 'error'>('idle');
+  const [liveModelUsed, setLiveModelUsed] = useState<string>('gemini-3.8-live');
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+
+  // Refs for Speech Recognition & Gemini Live WebSocket Audio
   const recognitionRef = useRef<any>(null);
   const hotwordRecRef = useRef<any>(null);
   const isListeningRef = useRef<boolean>(false);
   const waveIntervalRef = useRef<any>(null);
+  const liveWsRef = useRef<WebSocket | null>(null);
+  const isLiveConnectedRef = useRef<boolean>(false);
+  const inputAudioCtxRef = useRef<AudioContext | null>(null);
+  const outputAudioCtxRef = useRef<AudioContext | null>(null);
+  const micStreamRef = useRef<MediaStream | null>(null);
+  const processorRef = useRef<ScriptProcessorNode | null>(null);
+  const nextStartTimeRef = useRef<number>(0);
+  const activeSourcesRef = useRef<AudioBufferSourceNode[]>([]);
+  const liveOutputTextRef = useRef<string>('');
 
   // Initialize Window AI_Assistant bridge check
   useEffect(() => {
@@ -123,14 +138,219 @@ export const VoiceInteractionTab: React.FC<VoiceInteractionTabProps> = ({ onNavi
     }
   };
 
+  // Manual PCM helpers for Server-Side Gemini Live API (/ws/live)
+  const pcmToBase64 = (float32: Float32Array): string => {
+    const int16 = new Int16Array(float32.length);
+    for (let i = 0; i < float32.length; i++) {
+      const s = Math.max(-1, Math.min(1, float32[i]));
+      int16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    }
+    const bytes = new Uint8Array(int16.buffer);
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+    }
+    return btoa(binary);
+  };
+
+  const stopLivePlaybackQueue = () => {
+    activeSourcesRef.current.forEach((src) => {
+      try {
+        src.stop();
+      } catch (_) {}
+    });
+    activeSourcesRef.current = [];
+    if (outputAudioCtxRef.current) {
+      nextStartTimeRef.current = outputAudioCtxRef.current.currentTime;
+    } else {
+      nextStartTimeRef.current = 0;
+    }
+    setIsSpeaking(false);
+  };
+
+  const playPcm24kChunk = (base64Pcm: string) => {
+    const ctx = outputAudioCtxRef.current;
+    if (!ctx) return;
+
+    const binary = atob(base64Pcm);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const int16 = new Int16Array(bytes.buffer);
+    const float32 = new Float32Array(int16.length);
+    for (let i = 0; i < int16.length; i++) {
+      float32[i] = int16[i] / 32768;
+    }
+
+    const buffer = ctx.createBuffer(1, float32.length, 24000);
+    buffer.getChannelData(0).set(float32);
+
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+
+    const startTime = Math.max(ctx.currentTime, nextStartTimeRef.current);
+    source.start(startTime);
+    nextStartTimeRef.current = startTime + buffer.duration;
+    setIsSpeaking(true);
+
+    activeSourcesRef.current.push(source);
+    source.onended = () => {
+      activeSourcesRef.current = activeSourcesRef.current.filter((s) => s !== source);
+      if (activeSourcesRef.current.length === 0) {
+        setIsSpeaking(false);
+      }
+    };
+  };
+
+  const stopLiveSession = () => {
+    isLiveConnectedRef.current = false;
+    isListeningRef.current = false;
+    setIsListening(false);
+    setLiveStatus('idle');
+    stopLivePlaybackQueue();
+
+    if (processorRef.current) {
+      try {
+        processorRef.current.disconnect();
+      } catch (_) {}
+      processorRef.current = null;
+    }
+    if (micStreamRef.current) {
+      micStreamRef.current.getTracks().forEach((t) => t.stop());
+      micStreamRef.current = null;
+    }
+    if (inputAudioCtxRef.current) {
+      inputAudioCtxRef.current.close().catch(() => {});
+      inputAudioCtxRef.current = null;
+    }
+    if (outputAudioCtxRef.current) {
+      outputAudioCtxRef.current.close().catch(() => {});
+      outputAudioCtxRef.current = null;
+    }
+    if (liveWsRef.current) {
+      try {
+        liveWsRef.current.close();
+      } catch (_) {}
+      liveWsRef.current = null;
+    }
+  };
+
+  const startLiveSession = async () => {
+    stopLiveSession();
+    setVoiceNotice(null);
+    setLiveStatus('connecting');
+    setInterimTranscript('');
+    liveOutputTextRef.current = '';
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      micStreamRef.current = stream;
+
+      const inputCtx = new AudioContext({ sampleRate: 16000 });
+      const outputCtx = new AudioContext({ sampleRate: 24000 });
+      inputAudioCtxRef.current = inputCtx;
+      outputAudioCtxRef.current = outputCtx;
+      nextStartTimeRef.current = outputCtx.currentTime;
+
+      const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${wsProtocol}//${window.location.host}/ws/live`);
+      liveWsRef.current = ws;
+
+      const liveLogId = 'live_' + Date.now();
+
+      ws.onopen = () => {
+        ws.send(
+          JSON.stringify({
+            type: 'start',
+            systemInstruction:
+              selectedLang === 'vi-VN'
+                ? 'Bạn là Trợ Lý Giọng Nói Thời Gian Thực (Gemini Live API) trong Sovereign AI Studio. Trả lời bằng tiếng Việt tự nhiên, súc tích và hữu ích.'
+                : 'You are the real-time Gemini Live voice assistant inside Sovereign AI Studio. Reply naturally and concisely.',
+            voiceName: 'Zephyr',
+          })
+        );
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type === 'ready') {
+            isLiveConnectedRef.current = true;
+            isListeningRef.current = true;
+            setLiveStatus('connected');
+            setIsListening(true);
+            if (msg.model) setLiveModelUsed(msg.model);
+          } else if (msg.type === 'inputTranscript' && msg.text) {
+            setFinalTranscript((prev) => (prev ? prev + ' ' + msg.text : msg.text));
+          } else if (msg.type === 'outputTranscript' && msg.text) {
+            liveOutputTextRef.current += msg.text;
+            const liveLog: VoiceCommandLog = {
+              id: liveLogId,
+              transcript: finalTranscript || 'Gemini Live Audio Stream',
+              timestamp: new Date().toLocaleTimeString(),
+              status: 'executed',
+              reply: liveOutputTextRef.current,
+            };
+            setActiveLog(liveLog);
+          } else if (msg.type === 'audio' && msg.audio) {
+            playPcm24kChunk(msg.audio);
+          } else if (msg.type === 'interrupted') {
+            stopLivePlaybackQueue();
+          } else if (msg.type === 'turnComplete') {
+            liveOutputTextRef.current = '';
+          } else if (msg.type === 'error') {
+            setVoiceNotice(`Gemini Live Server Notice: ${msg.error}`);
+            setLiveStatus('error');
+          }
+        } catch (_) {}
+      };
+
+      ws.onerror = () => {
+        setVoiceNotice('Không thể kết nối WebSocket Gemini Live (/ws/live). Hãy chuyển sang chế độ Command hoặc kiểm tra mạng.');
+        stopLiveSession();
+      };
+
+      ws.onclose = () => {
+        if (isLiveConnectedRef.current) {
+          stopLiveSession();
+        }
+      };
+
+      const source = inputCtx.createMediaStreamSource(stream);
+      const processor = inputCtx.createScriptProcessor(4096, 1, 1);
+      processorRef.current = processor;
+      source.connect(processor);
+      processor.connect(inputCtx.destination);
+
+      processor.onaudioprocess = (e) => {
+        const socket = liveWsRef.current;
+        if (!socket || socket.readyState !== WebSocket.OPEN || !isLiveConnectedRef.current) return;
+        const base64 = pcmToBase64(e.inputBuffer.getChannelData(0));
+        socket.send(JSON.stringify({ audio: base64 }));
+      };
+    } catch (err: any) {
+      setVoiceNotice(`Không thể khởi tạo Live Audio: ${err?.message || err}`);
+      stopLiveSession();
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      stopLiveSession();
+    };
+  }, []);
+
   // Safe Speech Recognition Starter
   const startRecognition = () => {
     const SpeechRecognition =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
-      alert(
-        'Trình duyệt của bạn không hỗ trợ Web Speech Recognition API. Hãy thử dùng Google Chrome hoặc Microsoft Edge!'
+      setVoiceNotice(
+        'Trình duyệt không hỗ trợ Web Speech Recognition API. Hãy chuyển sang chế độ Gemini Live (Server WS) hoặc dùng Chrome/Edge.'
       );
       return;
     }
@@ -223,6 +443,15 @@ export const VoiceInteractionTab: React.FC<VoiceInteractionTabProps> = ({ onNavi
   };
 
   const toggleListening = () => {
+    if (voiceMode === 'live') {
+      if (isLiveConnectedRef.current || liveStatus === 'connecting') {
+        stopLiveSession();
+      } else {
+        startLiveSession();
+      }
+      return;
+    }
+
     if (isListening || isListeningRef.current) {
       stopRecognition();
     } else {
@@ -486,21 +715,52 @@ export const VoiceInteractionTab: React.FC<VoiceInteractionTabProps> = ({ onNavi
             />
 
             {/* Language & Sound Options Pill */}
-            <div className="w-full flex items-center justify-between gap-2 mb-6">
-              <div className="flex items-center space-x-2 bg-black/40 border border-white/10 px-3 py-1.5 rounded-xl text-xs">
-                <Languages className="w-3.5 h-3.5 text-cyan-400" />
-                <select
-                  value={selectedLang}
-                  onChange={(e) => setSelectedLang(e.target.value as any)}
-                  className="bg-transparent text-white font-medium focus:outline-none cursor-pointer text-xs"
-                >
-                  <option value="vi-VN" className="bg-slate-900 text-white">
-                    🇻🇳 Tiếng Việt (vi-VN)
-                  </option>
-                  <option value="en-US" className="bg-slate-900 text-white">
-                    🇺🇸 English (en-US)
-                  </option>
-                </select>
+            <div className="w-full flex flex-wrap items-center justify-between gap-2 mb-6">
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center space-x-2 bg-black/40 border border-white/10 px-3 py-1.5 rounded-xl text-xs">
+                  <Languages className="w-3.5 h-3.5 text-cyan-400" />
+                  <select
+                    value={selectedLang}
+                    onChange={(e) => setSelectedLang(e.target.value as any)}
+                    className="bg-transparent text-white font-medium focus:outline-none cursor-pointer text-xs"
+                  >
+                    <option value="vi-VN" className="bg-slate-900 text-white">
+                      🇻🇳 Tiếng Việt (vi-VN)
+                    </option>
+                    <option value="en-US" className="bg-slate-900 text-white">
+                      🇺🇸 English (en-US)
+                    </option>
+                  </select>
+                </div>
+
+                <div className="flex items-center bg-black/50 border border-white/10 rounded-xl p-0.5 text-xs">
+                  <button
+                    onClick={() => {
+                      stopLiveSession();
+                      setVoiceMode('command');
+                    }}
+                    className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+                      voiceMode === 'command'
+                        ? 'bg-cyan-500 text-black font-bold'
+                        : 'text-white/60 hover:text-white'
+                    }`}
+                  >
+                    Voice Command
+                  </button>
+                  <button
+                    onClick={() => {
+                      stopRecognition();
+                      setVoiceMode('live');
+                    }}
+                    className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+                      voiceMode === 'live'
+                        ? 'bg-emerald-400 text-black font-bold'
+                        : 'text-white/60 hover:text-white'
+                    }`}
+                  >
+                    Gemini Live (Server WS)
+                  </button>
+                </div>
               </div>
 
               <div className="flex items-center space-x-2">
@@ -531,6 +791,19 @@ export const VoiceInteractionTab: React.FC<VoiceInteractionTabProps> = ({ onNavi
                 </button>
               </div>
             </div>
+
+            {voiceNotice && (
+              <div className="w-full mb-4 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 text-xs text-left">
+                {voiceNotice}
+              </div>
+            )}
+
+            {voiceMode === 'live' && (
+              <div className="w-full mb-3 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-mono flex items-center justify-between">
+                <span>Server Live Bridge: /ws/live ({liveModelUsed})</span>
+                <span>{liveStatus.toUpperCase()}</span>
+              </div>
+            )}
 
             {/* Pulsing Concentric Circles Around Microphone */}
             <div className="relative my-4 flex items-center justify-center">

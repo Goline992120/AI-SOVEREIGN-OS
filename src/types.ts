@@ -93,7 +93,7 @@ export interface GeminiModelInfo {
   category: 'text' | 'image' | 'audio' | 'video';
   recommendedFor: string;
   supportsThinking?: boolean;
-  tier?: 'complex' | 'general' | 'fast';
+  tier?: 'complex' | 'general' | 'fast' | 'frontier';
 }
 
 export interface PlaygroundConfig {
@@ -108,6 +108,7 @@ export interface PlaygroundConfig {
   thinkingBudget?: number;
   aspectRatio?: '1:1' | '16:9' | '9:16' | '4:3' | '3:4';
   jsonSchema?: string;
+  useGoogleSearch?: boolean;
 }
 
 export interface GenerationResult {
@@ -117,6 +118,7 @@ export interface GenerationResult {
   loading?: boolean;
   isSelfHealed?: boolean;
   modelUsed?: string;
+  groundingMetadata?: any;
   usageMetadata?: {
     promptTokenCount?: number;
     candidatesTokenCount?: number;

@@ -1,6 +1,26 @@
 import { GeminiModelInfo } from '../types';
 
+export const APP_OFFICIAL_URL = 'https://sovereig.ai.studio/';
+export const APP_DEV_URL = 'https://ais-dev-vhth6irgecymdwblrmr4oe-242634554274.asia-southeast1.run.app';
+export const APP_SHARED_URL = 'https://ais-pre-vhth6irgecymdwblrmr4oe-242634554274.asia-southeast1.run.app';
+
 export const GEMINI_MODELS: GeminiModelInfo[] = [
+  {
+    id: 'gemini-4-argon',
+    name: 'Gemini 4 Argon',
+    category: 'text',
+    recommendedFor: 'Mô hình Thế Hệ 4 Siêu Lượng Tử (Argon Frontier): Khả năng lập luận chuỗi tư duy cấp cao, tối ưu hóa toàn diện cho Chatbot & Kiến trúc hệ thống',
+    supportsThinking: true,
+    tier: 'frontier',
+  },
+  {
+    id: 'gemini-3.8-flash',
+    name: 'Gemini 3.8 Flash',
+    category: 'text',
+    recommendedFor: 'Mô hình Flagship 2026: Tích hợp Google Search Grounding & xử lý đa thể thức độ trễ cực thấp',
+    supportsThinking: false,
+    tier: 'fast',
+  },
   {
     id: 'gemini-3.7-flash',
     name: 'Gemini 3.7 Flash',

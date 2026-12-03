@@ -1,0 +1,29 @@
+version: '3.8'
+
+services:
+  backend:
+    build: ./backend
+    container_name: sovereign_backend
+    restart: always
+    ports:
+      - "8000:8000"
+    environment:
+      - GEMINI_ARGON_API_KEY=${GEMINI_ARGON_API_KEY}
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+    volumes:
+      - ./backend:/app
+
+  frontend:
+    build: .
+    container_name: sovereign_frontend
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+    depends_on:
+      - backend
+    volumes:
+      - .:/app
+      - /app/node_modules

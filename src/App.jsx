@@ -18,7 +18,7 @@ import {
   ArrowRight,
   RefreshCw,
 } from 'lucide-react';
-import { aiRouter, MODEL_PRICING, resolveTargetModel, estimateCost } from './gateway.js';
+import { MODEL_PRICING } from './data/gatewayModels';
 
 export default function App() {
   const [messages, setMessages] = useState([
@@ -47,29 +47,24 @@ Sẵn sàng điều phối thông minh giữa 4 thế hệ mô hình Frontier:
   const [streamingText, setStreamingText] = useState('');
   const [activeTab, setActiveTab] = useState('chat');
   const [copiedCode, setCopiedCode] = useState(false);
-  const [apiKeys, setApiKeys] = useState({
-    gemini: '',
-    together: '',
-    anthropic: '',
-    openai: '',
+  const [serverProviders, setServerProviders] = useState({
+    gemini: true,
+    together: false,
+    anthropic: false,
+    openai: false,
   });
 
   const fileInputRef = useRef(null);
   const messagesEndRef = useRef(null);
 
   useEffect(() => {
-    const saved = localStorage.getItem('ai_gateway_keys');
-    if (saved) {
-      try {
-        setApiKeys(JSON.parse(saved));
-      } catch (e) {}
-    }
+    fetch('/api/gateway/pricing')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.configuredKeys) setServerProviders(d.configuredKeys);
+      })
+      .catch(() => {});
   }, []);
-
-  const saveKeys = (newKeys) => {
-    setApiKeys(newKeys);
-    localStorage.setItem('ai_gateway_keys', JSON.stringify(newKeys));
-  };
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -132,9 +127,72 @@ Sẵn sàng điều phối thông minh giữa 4 thế hệ mô hình Frontier:
     setStreamingText('');
 
     try {
-      let streamSuccess = false;
-      // 1. Try Backend Proxy
+      let handled = false;
       try {
+        const streamRes = await fetch('/api/gateway/stream', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            prompt: textToSend,
+            image: currentImg,
+            taskType: typeToSend,
+          }),
+        });
+
+        if (streamRes.ok && streamRes.body) {
+          const reader = streamRes.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+          let accumulated = '';
+          let doneMeta = null;
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop() || '';
+            for (const line of lines) {
+              if (!line.startsWith('data: ')) continue;
+              const payload = line.slice(6).trim();
+              if (!payload || payload === '[DONE]') continue;
+              try {
+                const parsed = JSON.parse(payload);
+                if (parsed.type === 'chunk' && parsed.text) {
+                  accumulated += parsed.text;
+                  setStreamingText(accumulated);
+                } else if (parsed.type === 'done' && parsed.result) {
+                  doneMeta = parsed.result;
+                } else if (parsed.type === 'error') {
+                  throw new Error(parsed.error || 'Gateway stream error');
+                }
+              } catch (e) {}
+            }
+          }
+
+          if (doneMeta?.text || accumulated) {
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `assistant-${Date.now()}`,
+                role: 'assistant',
+                content: doneMeta?.text || accumulated,
+                model: doneMeta?.model,
+                provider: doneMeta?.provider,
+                taskType: doneMeta?.taskType || typeToSend,
+                latencyMs: doneMeta?.latencyMs,
+                cost: doneMeta?.cost,
+                timestamp: new Date().toLocaleTimeString(),
+              },
+            ]);
+            handled = true;
+          }
+        }
+      } catch (e) {
+        console.warn('Stream unavailable, falling back to /api/gateway:', e);
+      }
+
+      if (!handled) {
         const res = await fetch('/api/gateway', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -142,58 +200,22 @@ Sẵn sàng điều phối thông minh giữa 4 thế hệ mô hình Frontier:
             prompt: textToSend,
             image: currentImg,
             taskType: typeToSend,
-            keys: apiKeys,
           }),
         });
 
-        if (res.ok) {
-          const data = await res.json();
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: `assistant-${Date.now()}`,
-              role: 'assistant',
-              content: data.text || 'Hoàn tất.',
-              model: data.model,
-              provider: data.provider,
-              taskType: data.taskType,
-              latencyMs: data.latencyMs,
-              cost: data.cost,
-              timestamp: new Date().toLocaleTimeString(),
-            },
-          ]);
-          streamSuccess = true;
-        }
-      } catch (e) {
-        console.warn('Backend unavailable, running client gateway:', e);
-      }
-
-      // 2. Direct aiRouter fallback
-      if (!streamSuccess) {
-        let accumulated = '';
-        const result = await aiRouter({
-          prompt: textToSend,
-          image: currentImg,
-          taskType: typeToSend,
-          stream: true,
-          onChunk: (chunk) => {
-            accumulated += chunk;
-            setStreamingText(accumulated);
-          },
-          keys: apiKeys,
-        });
-
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error || 'Gateway error');
         setMessages((prev) => [
           ...prev,
           {
             id: `assistant-${Date.now()}`,
             role: 'assistant',
-            content: result.text || accumulated,
-            model: result.model,
-            provider: result.provider,
-            taskType: result.taskType,
-            latencyMs: result.latencyMs,
-            cost: result.cost,
+            content: data.text || 'Hoàn tất.',
+            model: data.model,
+            provider: data.provider,
+            taskType: data.taskType,
+            latencyMs: data.latencyMs,
+            cost: data.cost,
             timestamp: new Date().toLocaleTimeString(),
           },
         ]);
@@ -439,48 +461,19 @@ Sẵn sàng điều phối thông minh giữa 4 thế hệ mô hình Frontier:
 
         {activeTab === 'keys' && (
           <div className="p-6 bg-slate-950 rounded-2xl border border-white/10 space-y-4 font-mono text-xs">
-            <h2 className="text-base font-bold text-amber-400">CẤU HÌNH API KEYS (.ENV / VERCEL)</h2>
-            <div className="space-y-3">
-              <div>
-                <label className="block text-slate-300 font-bold mb-1">GEMINI_API_KEY (Gemini 3.8 Flash)</label>
-                <input
-                  type="password"
-                  value={apiKeys.gemini}
-                  onChange={(e) => saveKeys({ ...apiKeys, gemini: e.target.value })}
-                  placeholder="AIzaSy..."
-                  className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-300 font-bold mb-1">TOGETHER_API_KEY (DeepSeek 305B)</label>
-                <input
-                  type="password"
-                  value={apiKeys.together}
-                  onChange={(e) => saveKeys({ ...apiKeys, together: e.target.value })}
-                  placeholder="tog_..."
-                  className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-300 font-bold mb-1">ANTHROPIC_API_KEY (Claude Fable/Mythos 5.1)</label>
-                <input
-                  type="password"
-                  value={apiKeys.anthropic}
-                  onChange={(e) => saveKeys({ ...apiKeys, anthropic: e.target.value })}
-                  placeholder="sk-ant-..."
-                  className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-300 font-bold mb-1">OPENAI_API_KEY (OpenAI Astra)</label>
-                <input
-                  type="password"
-                  value={apiKeys.openai}
-                  onChange={(e) => saveKeys({ ...apiKeys, openai: e.target.value })}
-                  placeholder="sk-proj-..."
-                  className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-white"
-                />
-              </div>
+            <h2 className="text-base font-bold text-amber-400">TRẠNG THÁI CẤU HÌNH SERVER (SETTINGS &gt; SECRETS)</h2>
+            <p className="text-slate-400">
+              Các khóa API được quản lý an toàn ở phía máy chủ thông qua biến môi trường.
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {Object.entries(serverProviders).map(([name, isConfigured]) => (
+                <div key={name} className="bg-slate-900 border border-white/10 rounded-xl px-4 py-3 flex items-center justify-between">
+                  <span className="uppercase font-bold text-slate-200">{name}</span>
+                  <span className={isConfigured ? 'text-emerald-400 font-bold' : 'text-slate-400'}>
+                    {isConfigured ? '● Configured' : '○ Fallback'}
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
         )}

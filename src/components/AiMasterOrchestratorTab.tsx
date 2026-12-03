@@ -252,7 +252,7 @@ Execute the 5-stage pipeline internally:
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: 'gemini-2.5-pro',
+          model: 'gemini-2.5-flash',
           prompt: userQuery,
           systemInstruction: systemPrompt,
           temperature: 0.3,

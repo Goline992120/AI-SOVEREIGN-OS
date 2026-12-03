@@ -15,6 +15,19 @@ export interface AiSoldier {
 export const INITIAL_50_AI_ARMY: AiSoldier[] = [
   // 1. LLMs & Reasoning (1-10)
   {
+    id: 'gemini-4-argon',
+    name: 'Gemini 4 Argon (Supreme)',
+    category: 'LLM',
+    iconName: 'Zap',
+    provider: 'Google DeepMind',
+    enabled: true,
+    status: 'WORKING',
+    currentTask: 'Chỉ huy Lõi Lập Luận Quantum Frontier',
+    latencyMs: 42,
+    tokensProcessed: 950000,
+    color: '#f59e0b',
+  },
+  {
     id: 'gpt-4o',
     name: 'GPT-4o Omniscient',
     category: 'LLM',

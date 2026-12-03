@@ -200,7 +200,7 @@ Hệ thống được vận hành bởi mô hình **Gemini 3.7 Flash & Hermes So
         ]);
       }
     } catch (err: any) {
-      alert(`Lỗi tạo agent: ${err.message || err}`);
+      console.error(`Lỗi tạo agent: ${err.message || err}`);
     } finally {
       setIsGeneratingAgent(false);
     }

@@ -14,18 +14,12 @@ export interface WebSearchResult {
 
 export class MetaAIService {
   private static instance: MetaAIService;
-  private apiKey: string = '';
-  private customEndpoint: string = '';
   private speechSynth: SpeechSynthesis | null = null;
   private currentUtterance: SpeechSynthesisUtterance | null = null;
 
   constructor() {
-    if (typeof window !== 'undefined') {
-      this.apiKey = localStorage.getItem('llama_key') || '';
-      this.customEndpoint = localStorage.getItem('meta_ai_endpoint') || '';
-      if ('speechSynthesis' in window) {
-        this.speechSynth = window.speechSynthesis;
-      }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      this.speechSynth = window.speechSynthesis;
     }
   }
 
@@ -36,129 +30,69 @@ export class MetaAIService {
     return MetaAIService.instance;
   }
 
-  public setApiKey(key: string): void {
-    this.apiKey = key;
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('llama_key', key);
-    }
-  }
+  public setApiKey(_key: string): void {}
 
   public getApiKey(): string {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('llama_key') || this.apiKey;
-    }
-    return this.apiKey;
+    return '';
   }
 
-  public setCustomEndpoint(endpoint: string): void {
-    this.customEndpoint = endpoint;
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('meta_ai_endpoint', endpoint);
-    }
-  }
+  public setCustomEndpoint(_endpoint: string): void {}
 
   public getCustomEndpoint(): string {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('meta_ai_endpoint') || this.customEndpoint;
-    }
-    return this.customEndpoint;
+    return '';
   }
 
   /**
-   * 1. Chat Completion via Llama API or Pollinations Free Fallback
+   * 1. Chat Completion via Server-Side API (/api/chat & /api/gemini/generate)
    */
   async chat(
     prompt: string,
     history: ChatMessage[] = [],
     systemPrompt: string = 'Bạn là Meta AI (phiên bản Llama-4-Maverick kết hợp Sovereign OS). Hãy trả lời tiếng Việt chuẩn xác, thông minh, hỗ trợ lập trình, phân tích và hướng dẫn chi tiết.'
   ): Promise<string> {
-    const activeKey = this.getApiKey();
-
     const messages = [
-      { role: 'system', content: systemPrompt },
-      ...history.map((m) => ({ role: m.role, content: m.content })),
+      ...history.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', content: m.content })),
       { role: 'user', content: prompt },
     ];
 
-    // If custom API Key exists (Groq / OpenRouter / Together / Llama)
-    if (activeKey && activeKey.trim().length > 0) {
-      const endpoint =
-        this.getCustomEndpoint() ||
-        (activeKey.startsWith('gsk_')
-          ? 'https://api.groq.com/openai/v1/chat/completions'
-          : 'https://openrouter.ai/api/v1/chat/completions');
-
-      const model = activeKey.startsWith('gsk_')
-        ? 'llama-3.3-70b-versatile'
-        : 'meta-llama/llama-3.3-70b-instruct';
-
-      try {
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${activeKey}`,
-          },
-          body: JSON.stringify({
-            model,
-            messages,
-            temperature: 0.7,
-            max_tokens: 2048,
-          }),
-        });
-
-        if (res.ok) {
-          const data = await res.json();
-          const reply = data?.choices?.[0]?.message?.content;
-          if (reply) return reply;
-        }
-      } catch (err) {
-        console.warn('Custom Llama endpoint failed, switching to fallback:', err);
-      }
-    }
-
-    // Free Fallback 1: Pollinations OpenAI-compatible Chat API
-    try {
-      const res = await fetch('https://api.pollinations.ai/v1/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: 'llama',
-          messages,
-          seed: Math.floor(Math.random() * 100000),
-        }),
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        const reply = data?.choices?.[0]?.message?.content;
-        if (reply) return reply;
-      }
-    } catch (pollinationErr) {
-      console.warn('Pollinations API error, falling back to internal /api/chat:', pollinationErr);
-    }
-
-    // Free Fallback 2: Local Server /api/chat
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          message: prompt,
-          history,
+          prompt,
+          messages,
           systemInstruction: systemPrompt,
         }),
       });
 
       if (res.ok) {
         const data = await res.json();
-        return data?.reply || data?.text || 'Meta AI: Không nhận được phản hồi.';
+        const text = data?.reply || data?.text;
+        if (text) return text;
       }
     } catch (apiErr) {
-      console.error('Server /api/chat error:', apiErr);
+      console.warn('Server /api/chat notice, trying /api/gemini/generate:', apiErr);
     }
 
-    return `Meta AI (Llama-4): Đã nhận được yêu cầu "${prompt}". Hệ thống đang xử lý và sẵn sàng hỗ trợ bạn.`;
+    try {
+      const genRes = await fetch('/api/gemini/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt,
+          systemInstruction: systemPrompt,
+        }),
+      });
+      if (genRes.ok) {
+        const genData = await genRes.json();
+        if (genData?.text) return genData.text;
+      }
+    } catch (genErr) {
+      console.error('Server /api/gemini/generate error:', genErr);
+    }
+
+    return `Meta AI: Không thể kết nối đến API server. Vui lòng thử lại sau.`;
   }
 
   /**

@@ -334,6 +334,17 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
           <span className="px-2.5 py-1 rounded-lg bg-blue-500/20 text-blue-200 font-bold border border-blue-400/40">
             Local Vector DB: 52,400 Embeddings
           </span>
+          <a
+            href="https://sovereig.ai.studio/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-400/60 hover:bg-emerald-500/30 transition-all flex items-center space-x-1 shadow-[0_0_12px_rgba(16,185,129,0.3)]"
+            title="Tên miền chính thức: https://sovereig.ai.studio/"
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            <span>🌐 sovereig.ai.studio</span>
+            <ExternalLink className="w-3 h-3 text-emerald-400/80" />
+          </a>
         </div>
         <div className="flex items-center space-x-2">
           <span className="text-[11px] px-3 py-1 rounded-full bg-amber-500/30 text-amber-300 font-black border-2 border-amber-400 flex items-center space-x-1 shadow-[0_0_20px_rgba(245,158,11,0.5)]">
@@ -400,6 +411,14 @@ export const SovereignHudDashboard: React.FC<SovereignHudDashboardProps> = memo(
       {/* ------------------------------------------------------------- */}
       <div className="flex flex-wrap items-center gap-2 mb-4 relative z-10">
         {[
+          {
+            id: 'gemini_argon',
+            label: '⚛️ GEMINI 4 ARGON (CHATBOT QUANTUM FRONTIER)',
+            color: 'border-amber-400 bg-gradient-to-r from-amber-950/90 via-yellow-950/90 to-orange-950/90 text-amber-200 shadow-[0_0_20px_rgba(245,158,11,0.6)] font-black animate-pulse',
+            action: () => {
+              if (onOpenFullSuite) onOpenFullSuite();
+            },
+          },
           {
             id: 'ai_gateway',
             label: '🌐 MULTI-MODEL AI GATEWAY (02/09/2026 EDITION)',

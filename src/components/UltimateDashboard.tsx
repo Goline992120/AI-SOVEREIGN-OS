@@ -161,13 +161,26 @@ export const UltimateDashboard: React.FC<{ onClose?: () => void }> = ({ onClose 
     metaUltimate.generateVideo('Epic cinematic drone shot of Sovereign AI Cloud Matrix Cyberpunk City 8k')
   );
 
-  const handleCreateMovie = () => {
+  const handleCreateMovie = async () => {
     if (!moviePrompt.trim()) return;
     setIsGeneratingMovie(true);
-    setTimeout(() => {
+    try {
+      const res = await fetch('/api/runway/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: moviePrompt, style: 'cinematic' }),
+      });
+      const data = await res.json();
+      if (data?.task?.videoUrl || data?.videoUrl) {
+        setMoviePreviewUrl(data.task?.videoUrl || data.videoUrl);
+      } else {
+        setMoviePreviewUrl(metaUltimate.generateVideo(moviePrompt));
+      }
+    } catch {
       setMoviePreviewUrl(metaUltimate.generateVideo(moviePrompt));
+    } finally {
       setIsGeneratingMovie(false);
-    }, 1000);
+    }
   };
 
   // -------------------------------------------------------------

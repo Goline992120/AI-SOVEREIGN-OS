@@ -28,7 +28,7 @@ import {
   Layers,
   HelpCircle,
 } from 'lucide-react';
-import { aiRouter, MODEL_PRICING, resolveTargetModel, estimateCost } from '../gateway';
+import { MODEL_PRICING, estimateCost } from '../data/gatewayModels';
 
 export interface ChatMessage {
   id: string;
@@ -122,12 +122,17 @@ Chào mừng bạn đến với AI Gateway thông minh tích hợp Camera Live, 
   // Preset Image Library Modal
   const [isLibraryOpen, setIsLibraryOpen] = useState(false);
 
-  // API Keys State
-  const [apiKeys, setApiKeys] = useState({
-    gemini: '',
-    together: '',
-    anthropic: '',
-    openai: '',
+  // Server-Managed Provider Status (from /api/gateway/pricing)
+  const [serverProviders, setServerProviders] = useState<{
+    gemini: boolean;
+    together: boolean;
+    anthropic: boolean;
+    openai: boolean;
+  }>({
+    gemini: true,
+    together: false,
+    anthropic: false,
+    openai: false,
   });
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -135,20 +140,16 @@ Chào mừng bạn đến với AI Gateway thông minh tích hợp Camera Live, 
   const streamRef = useRef<MediaStream | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Load saved custom keys if any
   useEffect(() => {
-    const saved = localStorage.getItem('ai_gateway_keys');
-    if (saved) {
-      try {
-        setApiKeys(JSON.parse(saved));
-      } catch (e) {}
-    }
+    fetch('/api/gateway/pricing')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.configuredKeys) {
+          setServerProviders(data.configuredKeys);
+        }
+      })
+      .catch(() => {});
   }, []);
-
-  const saveKeys = (newKeys: typeof apiKeys) => {
-    setApiKeys(newKeys);
-    localStorage.setItem('ai_gateway_keys', JSON.stringify(newKeys));
-  };
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -369,9 +370,80 @@ Chào mừng bạn đến với AI Gateway thông minh tích hợp Camera Live, 
     setStreamingText('');
 
     try {
-      // First try backend streaming endpoint `/api/gateway`
-      let streamSuccess = false;
+      let handled = false;
+
+      // 1. Primary: Server-side SSE streaming via /api/gateway/stream
       try {
+        const streamRes = await fetch('/api/gateway/stream', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            prompt: textToSend,
+            image: imageToSend,
+            taskType: typeToSend,
+          }),
+        });
+
+        if (streamRes.ok && streamRes.body) {
+          const reader = streamRes.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+          let accumulated = '';
+          let doneMeta: any = null;
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop() || '';
+
+            for (const line of lines) {
+              if (!line.startsWith('data: ')) continue;
+              const payload = line.slice(6).trim();
+              if (!payload || payload === '[DONE]') continue;
+              try {
+                const parsed = JSON.parse(payload);
+                if (parsed.type === 'chunk' && parsed.text) {
+                  accumulated += parsed.text;
+                  setStreamingText(accumulated);
+                } else if (parsed.type === 'done' && parsed.result) {
+                  doneMeta = parsed.result;
+                } else if (parsed.type === 'error') {
+                  throw new Error(parsed.error || 'Gateway stream error');
+                }
+              } catch (parseErr: any) {
+                if (parseErr?.message?.includes('Gateway stream error')) throw parseErr;
+              }
+            }
+          }
+
+          const finalText = doneMeta?.text || accumulated;
+          if (finalText) {
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `assistant-${Date.now()}`,
+                role: 'assistant',
+                content: finalText,
+                model: doneMeta?.model,
+                provider: doneMeta?.provider,
+                taskType: doneMeta?.taskType || typeToSend,
+                latencyMs: doneMeta?.latencyMs,
+                cost: doneMeta?.cost,
+                guardrailStatus: doneMeta?.guardrailStatus,
+                timestamp: new Date().toLocaleTimeString(),
+              },
+            ]);
+            handled = true;
+          }
+        }
+      } catch (streamErr) {
+        console.warn('Gateway stream failed, falling back to /api/gateway:', streamErr);
+      }
+
+      // 2. Fallback: Server-side JSON endpoint /api/gateway
+      if (!handled) {
         const response = await fetch('/api/gateway', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -379,61 +451,27 @@ Chào mừng bạn đến với AI Gateway thông minh tích hợp Camera Live, 
             prompt: textToSend,
             image: imageToSend,
             taskType: typeToSend,
-            keys: apiKeys,
           }),
         });
 
-        if (response.ok) {
-          const data = await response.json();
-          const assistantMsg: ChatMessage = {
-            id: `assistant-${Date.now()}`,
-            role: 'assistant',
-            content: data.text || 'Hoàn tất phản hồi.',
-            model: data.model,
-            provider: data.provider,
-            taskType: data.taskType,
-            latencyMs: data.latencyMs,
-            cost: data.cost,
-            guardrailStatus: data.guardrailStatus,
-            timestamp: new Date().toLocaleTimeString(),
-          };
-          setMessages((prev) => [...prev, assistantMsg]);
-          streamSuccess = true;
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data?.error || 'Không thể kết nối tới AI Gateway server');
         }
-      } catch (e) {
-        console.warn('Backend fetch failed, invoking direct gateway.js:', e);
-      }
-
-      // If backend was unreachable or failed, run client-side aiRouter
-      if (!streamSuccess) {
-        let accumulated = '';
-        const result = await aiRouter({
-          prompt: textToSend,
-          image: imageToSend,
-          taskType: typeToSend,
-          stream: true,
-          onChunk: (chunk: string) => {
-            accumulated += chunk;
-            setStreamingText(accumulated);
-          },
-          keys: apiKeys,
-        });
 
         const assistantMsg: ChatMessage = {
           id: `assistant-${Date.now()}`,
           role: 'assistant',
-          content: result.text || accumulated,
-          model: result.model,
-          provider: result.provider,
-          taskType: result.taskType,
-          latencyMs: result.latencyMs,
-          cost: result.cost,
-          guardrailStatus: result.guardrailStatus,
+          content: data.text || 'Hoàn tất phản hồi.',
+          model: data.model,
+          provider: data.provider,
+          taskType: data.taskType,
+          latencyMs: data.latencyMs,
+          cost: data.cost,
+          guardrailStatus: data.guardrailStatus,
           timestamp: new Date().toLocaleTimeString(),
         };
-
         setMessages((prev) => [...prev, assistantMsg]);
-        setStreamingText('');
       }
     } catch (err: any) {
       setMessages((prev) => [
@@ -532,7 +570,7 @@ Chào mừng bạn đến với AI Gateway thông minh tích hợp Camera Live, 
             }`}
           >
             <Key className="w-3.5 h-3.5" />
-            <span>API Keys</span>
+            <span>Server Config</span>
           </button>
         </div>
       </div>
@@ -1023,11 +1061,11 @@ Chào mừng bạn đến với AI Gateway thông minh tích hợp Camera Live, 
           <div className="flex-1 bg-slate-950 p-4 rounded-xl border border-white/10 overflow-y-auto font-mono text-xs text-cyan-200/90 leading-relaxed">
             <pre>
 {`/**
- * MULTI-MODEL AI GATEWAY (02/09/2026 EDITION)
- * Single-file runnable gateway for Gemini 3.8 Flash, DeepSeek 305B,
- * Claude Fable/Mythos 5.1, and OpenAI Astra.
+ * MULTI-MODEL AI GATEWAY (SERVER-SIDE ROUTER)
+ * Single-file runnable gateway for Gemini 4 Argon, Gemini 3.8 Flash,
+ * DeepSeek 305B, Claude Fable/Mythos 5.1, and OpenAI Astra.
  */
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { GoogleGenAI } from '@google/genai';
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 
@@ -1039,8 +1077,8 @@ export function runSafetyGuardrail(text = '') { ... }
 
 export async function aiRouter({ prompt, image, taskType = 'auto', stream = false, onChunk, keys = {} }) {
   // 1. Safety Guardrail Check
-  // 2. Resolve Target Model (fast, multimodal_free, creative, reasoning, auto)
-  // 3. Invoke Model (Gemini 3.8 Flash, DeepSeek 305B, Claude Fable/Mythos 5.1, Astra)
+  // 2. Resolve Target Model (fast, argon, multimodal_free, creative, reasoning, auto)
+  // 3. Invoke Model via server-side SDKs (@google/genai, Anthropic, OpenAI)
   // 4. Output Guardrail Check & Cost Estimation
   return { success: true, text, model, cost, latencyMs, guardrailStatus: 'PASSED' };
 }
@@ -1052,90 +1090,78 @@ export default aiRouter;`}
       )}
 
       {/* ------------------------------------------------------------- */}
-      {/* TAB 4: API KEYS & VERCEL DEPLOY CONFIG */}
+      {/* TAB 4: SERVER ENVIRONMENT & DEPLOY CONFIG */}
       {/* ------------------------------------------------------------- */}
       {activeTab === 'keys' && (
         <div className="flex-1 overflow-y-auto p-6 bg-[#060b18] space-y-6 font-mono text-xs">
           <div>
             <h3 className="text-lg font-black text-amber-400 mb-1">
-              CẤU HÌNH 4 API KEYS CHO GATEWAY & VERCEL DEPLOY
+              TRẠNG THÁI GATEWAY SERVER-SIDE &amp; CẤU HÌNH MÔI TRƯỜNG
             </h3>
             <p className="text-slate-400">
-              Keys được lưu an toàn tại LocalStorage của bạn hoặc nạp qua file <code className="text-cyan-300">.env</code> khi triển khai lên Vercel / Cloud Run.
+              Toàn bộ cuộc gọi Gemini và Multi-Model Gateway được thực thi trực tiếp trên máy chủ bằng biến môi trường trong <strong className="text-cyan-300">Settings &gt; Secrets</strong> (hoặc <code className="text-cyan-300">.env</code>), giúp mọi người dùng mở ứng dụng đều chạy ổn định ngay lập tức.
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="bg-slate-950 p-4 rounded-2xl border border-white/10 space-y-2">
-              <label className="text-slate-300 font-bold flex items-center justify-between">
-                <span>1. GEMINI_API_KEY (Gemini 3.8 Flash)</span>
-                <span className="text-[10px] text-amber-400">Bắt buộc</span>
-              </label>
-              <input
-                type="password"
-                value={apiKeys.gemini}
-                onChange={(e) => saveKeys({ ...apiKeys, gemini: e.target.value })}
-                placeholder="AIzaSy..."
-                className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-white"
-              />
-            </div>
-
-            <div className="bg-slate-950 p-4 rounded-2xl border border-white/10 space-y-2">
-              <label className="text-slate-300 font-bold flex items-center justify-between">
-                <span>2. TOGETHER_API_KEY (DeepSeek V4 305B)</span>
-                <span className="text-[10px] text-cyan-400">Tùy chọn / Fallback Flash</span>
-              </label>
-              <input
-                type="password"
-                value={apiKeys.together}
-                onChange={(e) => saveKeys({ ...apiKeys, together: e.target.value })}
-                placeholder="tog_..."
-                className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-white"
-              />
-            </div>
-
-            <div className="bg-slate-950 p-4 rounded-2xl border border-white/10 space-y-2">
-              <label className="text-slate-300 font-bold flex items-center justify-between">
-                <span>3. ANTHROPIC_API_KEY (Claude Fable / Mythos 5.1)</span>
-                <span className="text-[10px] text-purple-400">Tùy chọn / Fallback Flash</span>
-              </label>
-              <input
-                type="password"
-                value={apiKeys.anthropic}
-                onChange={(e) => saveKeys({ ...apiKeys, anthropic: e.target.value })}
-                placeholder="sk-ant-..."
-                className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-white"
-              />
-            </div>
-
-            <div className="bg-slate-950 p-4 rounded-2xl border border-white/10 space-y-2">
-              <label className="text-slate-300 font-bold flex items-center justify-between">
-                <span>4. OPENAI_API_KEY (OpenAI Astra)</span>
-                <span className="text-[10px] text-rose-400">Tùy chọn</span>
-              </label>
-              <input
-                type="password"
-                value={apiKeys.openai}
-                onChange={(e) => saveKeys({ ...apiKeys, openai: e.target.value })}
-                placeholder="sk-proj-..."
-                className="w-full bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-white"
-              />
-            </div>
+            {[
+              {
+                env: 'GEMINI_API_KEY',
+                title: 'Google DeepMind (Gemini 4 Argon / 3.8 Flash / Live)',
+                active: serverProviders.gemini,
+                note: 'Bắt buộc — quản lý tại Settings > Secrets',
+              },
+              {
+                env: 'TOGETHER_API_KEY',
+                title: 'Together AI (DeepSeek V4 305B)',
+                active: serverProviders.together,
+                note: 'Tùy chọn — tự động định tuyến sang Gemini Flash nếu chưa đặt',
+              },
+              {
+                env: 'ANTHROPIC_API_KEY',
+                title: 'Anthropic (Claude Fable / Mythos 5.1)',
+                active: serverProviders.anthropic,
+                note: 'Tùy chọn — tự động định tuyến sang Gemini Flash nếu chưa đặt',
+              },
+              {
+                env: 'OPENAI_API_KEY',
+                title: 'OpenAI (Astra)',
+                active: serverProviders.openai,
+                note: 'Tùy chọn — định tuyến an toàn trên máy chủ',
+              },
+            ].map((item) => (
+              <div key={item.env} className="bg-slate-950 p-4 rounded-2xl border border-white/10 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-200 font-bold">{item.env}</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                      item.active
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                        : 'bg-slate-800 text-slate-400 border-white/10'
+                    }`}
+                  >
+                    {item.active ? '● Server Configured' : '○ Fallback Active'}
+                  </span>
+                </div>
+                <div className="text-cyan-300 text-[11px]">{item.title}</div>
+                <div className="text-slate-400 text-[10px]">{item.note}</div>
+              </div>
+            ))}
           </div>
 
           <div className="bg-slate-950 p-4 rounded-2xl border border-emerald-500/30 space-y-2 text-slate-300">
             <h4 className="font-bold text-emerald-400 flex items-center space-x-2">
               <Terminal className="w-4 h-4 text-emerald-400" />
-              <span>HƯỚNG DẪN DEPLOY LÊN VERCEL / CLOUD RUN NGAY</span>
+              <span>TRIỂN KHAI MÁY CHỦ &amp; SECRETS</span>
             </h4>
-            <p>1. Thêm 4 biến môi trường vào Vercel Project Settings &gt; Environment Variables:</p>
+            <p>1. Cấu hình các biến môi trường trong <strong>Settings &gt; Secrets</strong> hoặc bảng biến môi trường khi deploy:</p>
             <div className="bg-black/80 p-3 rounded-xl border border-white/10 font-mono text-cyan-300">
-              GEMINI_API_KEY=your_gemini_key<br />
-              TOGETHER_API_KEY=your_together_key<br />
-              ANTHROPIC_API_KEY=your_anthropic_key<br />
-              OPENAI_API_KEY=your_openai_key
+              GEMINI_API_KEY=...<br />
+              TOGETHER_API_KEY=...<br />
+              ANTHROPIC_API_KEY=...<br />
+              OPENAI_API_KEY=...
             </div>
-            <p>2. Chạy lệnh deploy: <code className="text-amber-400">vercel --prod</code> hoặc đẩy lên GitHub repo để Vercel tự động build và deploy!</p>
+            <p>2. Tất cả các endpoint <code className="text-amber-400">/api/gateway</code>, <code className="text-amber-400">/api/gateway/stream</code>, và <code className="text-amber-400">/ws/live</code> tự động đọc khóa từ môi trường máy chủ.</p>
           </div>
         </div>
       )}

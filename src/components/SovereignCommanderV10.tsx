@@ -62,22 +62,45 @@ export const SovereignCommanderV10: React.FC = () => {
     saveArmyState(updated);
   };
 
-  const handleArmyActionNotification = (soldierId: string, task: string) => {
+  const handleArmyActionNotification = async (soldierId: string, task: string) => {
     setCommanderStatus('BUILDING APP');
     const updated = aiArmy.map((s) =>
       s.id === soldierId
-        ? { ...s, status: 'WORKING' as const, currentTask: task, tokensProcessed: s.tokensProcessed + 1200 }
+        ? { ...s, status: 'WORKING' as const, currentTask: task }
         : s
     );
     saveArmyState(updated);
 
-    setTimeout(() => {
-      setCommanderStatus('IDLE');
+    try {
+      const res = await fetch('/api/gemini/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: `Bạn là đặc vụ AI (${soldierId}). Hãy thực thi tác vụ sau một cách ngắn gọn, chính xác: "${task}"`,
+          model: 'gemini-2.5-flash',
+        }),
+      });
+      const data = await res.json();
+      const tokenCount = data?.usageMetadata?.totalTokenCount || 250;
+      const completed = aiArmy.map((s) =>
+        s.id === soldierId
+          ? {
+              ...s,
+              status: 'IDLE' as const,
+              currentTask: `✓ Xong: ${(data.text || task).slice(0, 45)}...`,
+              tokensProcessed: s.tokensProcessed + tokenCount,
+            }
+          : s
+      );
+      saveArmyState(completed);
+    } catch {
       const reset = aiArmy.map((s) =>
         s.id === soldierId ? { ...s, status: 'IDLE' as const } : s
       );
       saveArmyState(reset);
-    }, 4000);
+    } finally {
+      setCommanderStatus('IDLE');
+    }
   };
 
   return (

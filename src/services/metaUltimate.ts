@@ -2,13 +2,6 @@
 
 export class MetaUltimate {
   private static instance: MetaUltimate;
-  llamaKey: string = '';
-
-  constructor() {
-    if (typeof window !== 'undefined') {
-      this.llamaKey = localStorage.getItem('llama_key') || '';
-    }
-  }
 
   public static getInstance(): MetaUltimate {
     if (!MetaUltimate.instance) {
@@ -17,90 +10,51 @@ export class MetaUltimate {
     return MetaUltimate.instance;
   }
 
-  // 1. Chat Llama 4 với memory 10M token
+  // 1. Chat qua API Server (/api/chat & /api/gemini/generate)
   async chat(prompt: string, history: Array<{ role: string; content: string }> = []): Promise<string> {
-    const key = typeof window !== 'undefined' ? localStorage.getItem('llama_key') || this.llamaKey : this.llamaKey;
+    const messages = [
+      ...history.map((m) => ({
+        role: m.role === 'assistant' ? 'model' : 'user',
+        content: m.content,
+      })),
+      { role: 'user', content: prompt },
+    ];
 
-    // Direct custom Groq/OpenRouter endpoint if available
-    if (key && key.trim().length > 0) {
-      try {
-        const endpoint = key.startsWith('gsk_')
-          ? 'https://api.groq.com/openai/v1/chat/completions'
-          : 'https://openrouter.ai/api/v1/chat/completions';
-        const model = key.startsWith('gsk_') ? 'llama-3.3-70b-versatile' : 'meta-llama/llama-3.3-70b-instruct';
-
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${key}`,
-          },
-          body: JSON.stringify({
-            model,
-            messages: [
-              {
-                role: 'system',
-                content:
-                  'Bạn là Meta AI Ultimate v4.0 trên Sovereign OS. Hãy trả lời chuẩn xác, thông minh, hỗ trợ toàn diện về lập trình, sáng tạo nội dung, phân tích đa phương thức bằng tiếng Việt.',
-              },
-              ...history,
-              { role: 'user', content: prompt },
-            ],
-            temperature: 0.7,
-            max_tokens: 2048,
-          }),
-        });
-
-        if (res.ok) {
-          const data = await res.json();
-          const reply = data?.choices?.[0]?.message?.content;
-          if (reply) return reply;
-        }
-      } catch (err) {
-        console.warn('Custom Llama API error, falling back to Pollinations:', err);
-      }
-    }
-
-    // Free Fallback via Pollinations OpenAI compatibility
-    try {
-      const res = await fetch('https://api.pollinations.ai/v1/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: 'openai',
-          messages: [
-            {
-              role: 'system',
-              content:
-                'Bạn là Meta AI Ultimate v4.0 trên Sovereign OS. Trả lời tiếng Việt thông minh, sâu sắc, ngắn gọn, chuẩn xác.',
-            },
-            ...history,
-            { role: 'user', content: prompt },
-          ],
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        return data?.choices?.[0]?.message?.content || 'Meta AI: Không nhận được phản hồi.';
-      }
-    } catch (e) {
-      console.warn('Pollinations chat error:', e);
-    }
-
-    // Fallback to internal API
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: prompt, history }),
+        body: JSON.stringify({
+          prompt,
+          messages,
+          systemInstruction:
+            'Bạn là Meta AI Ultimate v4.0 trên Sovereign OS. Hãy trả lời chuẩn xác, thông minh, hỗ trợ toàn diện về lập trình, sáng tạo nội dung, phân tích đa phương thức bằng tiếng Việt.',
+        }),
       });
       if (res.ok) {
         const d = await res.json();
-        return d.reply || d.text || 'Meta AI Ultimate: Đã ghi nhận yêu cầu của bạn.';
+        const text = d.reply || d.text;
+        if (text) return text;
       }
     } catch (_) {}
 
-    return `Meta AI Ultimate v4.0: Đã nhận được lệnh "${prompt}". Hệ thống Llama-4 đã xử lý hoàn tất!`;
+    try {
+      const genRes = await fetch('/api/gemini/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt,
+          systemInstruction:
+            'Bạn là Meta AI Ultimate v4.0 trên Sovereign OS. Hãy trả lời chuẩn xác bằng tiếng Việt.',
+        }),
+      });
+      if (genRes.ok) {
+        const d = await genRes.json();
+        if (d?.text) return d.text;
+      }
+    } catch (_) {}
+
+    return `Meta AI Ultimate v4.0: Không thể kết nối đến máy chủ API. Vui lòng thử lại.`;
   }
 
   // 2. Memory vĩnh viễn
@@ -176,7 +130,7 @@ export class MetaUltimate {
     if (typeof window === 'undefined') return null;
     const R = (window as any).webkitSpeechRecognition || (window as any).SpeechRecognition;
     if (!R) {
-      alert('Trình duyệt không hỗ trợ nhận diện giọng nói Web Speech Recognition.');
+      console.warn('Trình duyệt không hỗ trợ nhận diện giọng nói Web Speech Recognition.');
       return null;
     }
     try {

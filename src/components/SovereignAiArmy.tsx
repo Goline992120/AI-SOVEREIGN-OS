@@ -35,10 +35,12 @@ export const SovereignAiArmy: React.FC<SovereignAiArmyProps> = ({
   const [filterCategory, setFilterCategory] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [showApiKeyModal, setShowApiKeyModal] = useState(false);
-  const [geminiKey, setGeminiKey] = useState(localStorage.getItem('SOVEREIGN_GEMINI_KEY') || '');
-  const [openAiKey, setOpenAiKey] = useState(localStorage.getItem('SOVEREIGN_OPENAI_KEY') || '');
-  const [anthropicKey, setAnthropicKey] = useState(localStorage.getItem('SOVEREIGN_ANTHROPIC_KEY') || '');
-  const [savedKeyMsg, setSavedKeyMsg] = useState(false);
+  const [serverStatus, setServerStatus] = useState<{
+    gemini: boolean;
+    together: boolean;
+    anthropic: boolean;
+    openai: boolean;
+  }>({ gemini: true, together: false, anthropic: false, openai: false });
 
   const categories = ['ALL', 'LLM', 'Code', 'Design', 'Video', 'Voice', 'Search'];
 
@@ -53,15 +55,14 @@ export const SovereignAiArmy: React.FC<SovereignAiArmyProps> = ({
 
   const activeCount = army.filter((s) => s.enabled && !isEmergencyHalted).length;
 
-  const handleSaveKeys = () => {
-    localStorage.setItem('SOVEREIGN_GEMINI_KEY', geminiKey);
-    localStorage.setItem('SOVEREIGN_OPENAI_KEY', openAiKey);
-    localStorage.setItem('SOVEREIGN_ANTHROPIC_KEY', anthropicKey);
-    setSavedKeyMsg(true);
-    setTimeout(() => {
-      setSavedKeyMsg(false);
-      setShowApiKeyModal(false);
-    }, 1200);
+  const handleOpenVault = () => {
+    setShowApiKeyModal(true);
+    fetch('/api/gateway/pricing')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.configuredKeys) setServerStatus(d.configuredKeys);
+      })
+      .catch(() => {});
   };
 
   return (
@@ -76,11 +77,11 @@ export const SovereignAiArmy: React.FC<SovereignAiArmyProps> = ({
 
           <div className="flex items-center space-x-2">
             <button
-              onClick={() => setShowApiKeyModal(true)}
+              onClick={handleOpenVault}
               className="px-2 py-1 rounded-lg bg-purple-950/60 hover:bg-purple-900 border border-purple-400/40 text-purple-300 text-[10px] font-bold flex items-center space-x-1 cursor-pointer"
             >
               <Key className="w-3 h-3 text-amber-400" />
-              <span>KEY VAULT</span>
+              <span>SERVER VAULT</span>
             </button>
             <span className="px-2 py-0.5 rounded-full bg-cyan-950 border border-cyan-400 text-cyan-300 text-[10px] font-bold">
               {isEmergencyHalted ? 'HALTED' : `${activeCount}/50 ACTIVE`}
@@ -219,14 +220,14 @@ export const SovereignAiArmy: React.FC<SovereignAiArmyProps> = ({
         <span className="text-amber-400 font-bold">SOVEREIGN V10.0</span>
       </div>
 
-      {/* API Key Vault Modal */}
+      {/* Server Vault Status Modal */}
       {showApiKeyModal && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-purple-500 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-[0_0_40px_rgba(168,85,247,0.3)]">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center space-x-2 text-purple-300 font-bold">
                 <Key className="w-4 h-4 text-amber-400" />
-                <span>COMMANDER API KEY VAULT (LOCAL ONLY)</span>
+                <span>SOVEREIGN SERVER KEY VAULT</span>
               </div>
               <button
                 onClick={() => setShowApiKeyModal(false)}
@@ -237,63 +238,38 @@ export const SovereignAiArmy: React.FC<SovereignAiArmyProps> = ({
             </div>
 
             <p className="text-[11px] text-slate-400">
-              Tất cả API Key được lưu độc quyền trong LocalStorage của máy Commander. App Mẹ là thực thể duy nhất được phép gọi API, các app con tuyệt đối không thể can thiệp.
+              Tất cả cuộc gọi mô hình AI đều được thực thi tập trung trên máy chủ thông qua biến môi trường trong Settings &gt; Secrets, đảm bảo mọi người dùng mở ứng dụng đều hoạt động liền mạch.
             </p>
 
-            <div className="space-y-3">
-              <div>
-                <label className="text-[10px] text-cyan-300 font-bold block mb-1">GOOGLE GEMINI API KEY:</label>
-                <input
-                  type="password"
-                  value={geminiKey}
-                  onChange={(e) => setGeminiKey(e.target.value)}
-                  placeholder="AIzaSy..."
-                  className="w-full bg-black border border-white/20 rounded-lg px-3 py-1.5 text-xs text-white"
-                />
-              </div>
-
-              <div>
-                <label className="text-[10px] text-emerald-300 font-bold block mb-1">OPENAI API KEY (GPT-4o/Sora):</label>
-                <input
-                  type="password"
-                  value={openAiKey}
-                  onChange={(e) => setOpenAiKey(e.target.value)}
-                  placeholder="sk-proj-..."
-                  className="w-full bg-black border border-white/20 rounded-lg px-3 py-1.5 text-xs text-white"
-                />
-              </div>
-
-              <div>
-                <label className="text-[10px] text-amber-300 font-bold block mb-1">ANTHROPIC API KEY (Claude 3.5):</label>
-                <input
-                  type="password"
-                  value={anthropicKey}
-                  onChange={(e) => setAnthropicKey(e.target.value)}
-                  placeholder="sk-ant-..."
-                  className="w-full bg-black border border-white/20 rounded-lg px-3 py-1.5 text-xs text-white"
-                />
-              </div>
+            <div className="space-y-2.5">
+              {[
+                { label: 'GOOGLE GEMINI (Server Env)', active: serverStatus.gemini, color: 'text-cyan-300' },
+                { label: 'TOGETHER / DEEPSEEK', active: serverStatus.together, color: 'text-sky-300' },
+                { label: 'ANTHROPIC CLAUDE', active: serverStatus.anthropic, color: 'text-amber-300' },
+                { label: 'OPENAI ASTRA', active: serverStatus.openai, color: 'text-emerald-300' },
+              ].map((prov) => (
+                <div
+                  key={prov.label}
+                  className="flex items-center justify-between bg-black/70 border border-white/15 rounded-lg px-3 py-2"
+                >
+                  <span className={`text-[10px] font-bold ${prov.color}`}>{prov.label}</span>
+                  <span
+                    className={`text-[10px] font-bold ${
+                      prov.active ? 'text-emerald-400' : 'text-slate-400'
+                    }`}
+                  >
+                    {prov.active ? '● ACTIVE ON SERVER' : '○ AUTO-ROUTED'}
+                  </span>
+                </div>
+              ))}
             </div>
 
-            {savedKeyMsg && (
-              <div className="p-2 rounded bg-emerald-500/20 border border-emerald-500 text-emerald-300 text-center font-bold text-[11px]">
-                ✓ Đã lưu bảo mật vào LocalStorage thành công!
-              </div>
-            )}
-
-            <div className="flex justify-end space-x-2 pt-2">
+            <div className="flex justify-end pt-2">
               <button
                 onClick={() => setShowApiKeyModal(false)}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs"
+                className="px-4 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs cursor-pointer"
               >
                 Đóng
-              </button>
-              <button
-                onClick={handleSaveKeys}
-                className="px-4 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-black font-bold text-xs flex items-center space-x-1 shadow"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>Lưu Tất Cả Key</span>
               </button>
             </div>
           </div>

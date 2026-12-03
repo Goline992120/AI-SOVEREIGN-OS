@@ -111,12 +111,12 @@ Hãy giải thích bằng Tiếng Việt theo các mục rõ ràng sau:
 3. 🔒 **Lưu ý Bảo mật & Best Practices**: (Ví dụ: cách ẩn API Key, quyền Administrator, biến môi trường tạm thời vs cố định).
 4. 💡 **Cách ứng dụng trong lập trình AI (Python / Node.js)**: Làm sao để chuyển đổi thao tác này vào code thực tế?`;
 
-      const response = await fetch('/api/generate', {
+      const response = await fetch('/api/gemini/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           prompt: promptText,
-          model: 'gemini-3.6-flash',
+          model: 'gemini-3.7-flash',
           systemInstruction: 'Bạn là chuyên gia DevOps, PowerShell và Google GenAI SDK. Trả lời rõ ràng, định dạng Markdown đẹp mắt, chuẩn xác.',
           temperature: 0.3,
         }),
